@@ -37,6 +37,7 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
   const cragInst = new THREE.InstancedMesh(cragGeo, rockMat, 75);
   cragInst.castShadow = true;
   cragInst.receiveShadow = true;
+  let placed = 0;
   for (let i = 0; i < 75; i++) {
     const cx = -130 - r() * 240;
     const cz = 140 + r() * 230;
@@ -47,8 +48,9 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
     const s = 0.7 + r() * 1.6;
     dummy.scale.set(s, s * 1.3, s);
     dummy.updateMatrix();
-    cragInst.setMatrixAt(i, dummy.matrix);
+    cragInst.setMatrixAt(placed++, dummy.matrix);
   }
+  cragInst.count = placed;
   cragInst.instanceMatrix.needsUpdate = true;
   group.add(cragInst);
 

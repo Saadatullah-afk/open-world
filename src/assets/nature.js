@@ -36,6 +36,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   });
   reflector.rotation.x = -Math.PI / 2;
   reflector.position.set(148, WATER_LEVEL - 0.06, 0);
+  reflector.userData.noCameraClip = true;
   group.add(reflector);
 
   const waterMat = new THREE.MeshStandardMaterial({
@@ -292,10 +293,17 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     wall.position.y = 1.9;
     wall.castShadow = true;
     eg.add(wall);
-    // Back/side collider leaving front open
-    physics.addBox(eh.x - 3.6, ey, eh.z - 3.6, eh.x + 3.6, ey + 3.6, eh.z - 2.6);
-    physics.addBox(eh.x - 3.8, ey, eh.z - 3.4, eh.x - 2.9, ey + 3.6, eh.z + 2.2);
-    physics.addBox(eh.x + 2.9, ey, eh.z - 3.4, eh.x + 3.8, ey + 3.6, eh.z + 2.2);
+    // Back/side rotated colliders leaving front opening aligned with eh.rot
+    const c = Math.cos(eh.rot);
+    const s = Math.sin(eh.rot);
+    const addElvenWall = (lx, lz, w, d) => {
+      const wx = eh.x + lx * c + lz * s;
+      const wz = eh.z - lx * s + lz * c;
+      physics.addOrientedBox(wx, ey, wz, w, 3.6, d, eh.rot);
+    };
+    addElvenWall(0, -3.1, 7.2, 1.0);
+    addElvenWall(-3.35, -0.6, 0.9, 5.6);
+    addElvenWall(3.35, -0.6, 0.9, 5.6);
 
     const roof = new THREE.Mesh(new THREE.ConeGeometry(4.8, 3.2, 16), elvenRoofMat);
     roof.position.y = 5.0;

@@ -122,6 +122,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Escape') {
     hud.closeDialogue();
     if (hud.mapOpen) hud.toggleMap(false);
+    hud.closeModals();
     return;
   }
   keys[code] = true;
@@ -141,15 +142,17 @@ window.addEventListener('keydown', (e) => {
     player.crouch = !player.crouch;
     if (player.crouch) player.lieDown = false;
     player.sit = false;
+    player.sitTarget = null;
   } else if (code === 'KeyX') {
     player.lieDown = !player.lieDown;
     if (player.lieDown) player.crouch = false;
     player.sit = false;
-  } else if (code === 'Space' && player.grounded) {
+    player.sitTarget = null;
+  } else if (code === 'Space') {
     if (player.sit) {
       player.sit = false;
       player.sitTarget = null;
-    } else {
+    } else if (player.grounded) {
       player.lieDown = false;
       player.crouch = false;
       player.velY = 8.4;
@@ -180,7 +183,7 @@ hud.onStartClick(() => {
 });
 
 renderer.domElement.addEventListener('click', () => {
-  if (!hud.mapOpen && !hud.dialogueOpen && document.pointerLockElement !== renderer.domElement) {
+  if (!hud.mapOpen && !hud.dialogueOpen && !hud.isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
     tryPointerLock();
   }
 });
@@ -230,7 +233,7 @@ function animate() {
   // Movement input
   let moveX = 0;
   let moveZ = 0;
-  if (!hud.dialogueOpen && !hud.mapOpen) {
+  if (!hud.dialogueOpen && !hud.mapOpen && !hud.isAnyModalOpen()) {
     if (keys['KeyW']) moveZ -= 1;
     if (keys['KeyS']) moveZ += 1;
     if (keys['KeyA']) moveX -= 1;
@@ -275,10 +278,11 @@ function animate() {
   if (!player.sit) {
     physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
 
+    const prevY = player.pos.y;
     player.velY -= 22.0 * dt;
     player.pos.y += player.velY * dt;
 
-    const groundY = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y, 0.9);
+    const groundY = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y, 0.9, prevY);
     if (player.pos.y <= groundY) {
       player.pos.y = groundY;
       player.velY = 0;
@@ -336,6 +340,16 @@ function animate() {
 
     const nearest = getNearestInteractable();
     hud.showInteract(nearest ? nearest.label : null);
+    window.__KAYE_TELEMETRY__ = {
+      x: Number(player.pos.x.toFixed(2)),
+      y: Number(player.pos.y.toFixed(2)),
+      z: Number(player.pos.z.toFixed(2)),
+      posture,
+      location: locInfo.title,
+      gold: saveState.gold,
+      nearestInteract: nearest ? nearest.label : null,
+      bobPos: { x: Number(bobCat.pos.x.toFixed(2)), z: Number(bobCat.pos.z.toFixed(2)) },
+    };
   }
 
   composer.render();

@@ -99,7 +99,13 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   // Side & Rear Curtain Walls + 4 Corner Bastion Towers
   addWallSeg(-64, -225, 3.5, 150);
   addWallSeg(64, -225, 3.5, 150);
-  addWallSeg(0, -300, 130, 3.5);
+  // Rear Curtain Wall with open archway (x: -5..5, z: -300) leading to Spire Tower
+  addWallSeg(-35, -300, 60, 3.5);
+  addWallSeg(35, -300, 60, 3.5);
+  const rearLintel = new THREE.Mesh(new THREE.BoxGeometry(12, 7, 3.5), stoneMat);
+  rearLintel.position.set(0, baseY + 12.5, -300);
+  rearLintel.castShadow = true;
+  castle.add(rearLintel);
   for (const [tx, tz] of [[-64, -150], [64, -150], [-64, -300], [64, -300]]) {
     const bt = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.2, 32, 14), stoneMat);
     bt.position.set(tx, baseY + 16, tz);
@@ -250,15 +256,17 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   });
 
   // 5. Monumental 300-Meter Citadel Spire & Climbable Switchback Staircase!
-  // Tower centered at (0, -304), rising from baseY (8m) up to 308m!
+  // Tower centered at (0, -316), clear of rear curtain wall (-300), rising from baseY (8m) up to 308m!
   const spireX = 0;
-  const spireZ = -304;
+  const spireZ = -316;
   const towerHeight = 300;
   const towerMesh = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 11.5, towerHeight, 16), stoneMat);
   towerMesh.position.set(spireX, baseY + towerHeight / 2, spireZ);
   towerMesh.castShadow = true;
   towerMesh.receiveShadow = true;
   castle.add(towerMesh);
+  physics.addBox(spireX - 9.2, baseY, spireZ - 9.2, spireX + 9.2, baseY + towerHeight, spireZ + 9.2);
+  physics.addFloor(spireX - 18, spireX + 18, spireZ - 18, -300, baseY + 0.1);
 
   // Spire Crown & Overlook Balcony at y = 160m (accessible via climbable exterior/spiral ramp staircase!)
   const balconyY = baseY + 152;
@@ -269,29 +277,37 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   physics.addFloor(spireX - 15, spireX + 15, spireZ - 15, spireZ + 15, balconyY + 0.65);
 
   // Climbable Exterior Spiral/Octagonal Staircase wrapping around the tower from baseY (8m) up to balconyY (160m)!
-  // 24 flights around the perimeter so KAYE can smoothly run up and overlook the entire map!
-  const flights = 28;
+  // 32 smooth overlapping flights starting at the rear archway so KAYE can run all the way up!
+  const flights = 32;
   const rOrbit = 12.6;
   const stepRise = (balconyY - baseY) / flights;
+  const arcLen = 2 * rOrbit * Math.sin(Math.PI / 8);
+  const segLen = arcLen + 1.8;
   for (let i = 0; i < flights; i++) {
-    const a0 = (i / 8) * Math.PI * 2;
-    const a1 = ((i + 1) / 8) * Math.PI * 2;
+    const a0 = Math.PI / 2 + (i / 8) * Math.PI * 2;
+    const a1 = Math.PI / 2 + ((i + 1) / 8) * Math.PI * 2;
     const am = (a0 + a1) / 2;
     const y0 = baseY + i * stepRise;
     const y1 = baseY + (i + 1) * stepRise;
     const px = spireX + Math.cos(am) * rOrbit;
     const pz = spireZ + Math.sin(am) * rOrbit;
-    const segLen = 2 * rOrbit * Math.sin(Math.PI / 8) + 1.8;
 
     const flightMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.5, segLen), woodMat);
     flightMesh.position.set(px, (y0 + y1) / 2, pz);
+    flightMesh.rotation.order = 'YXZ';
     flightMesh.rotation.y = -am;
-    flightMesh.rotation.x = Math.atan2(stepRise, segLen);
+    flightMesh.rotation.x = -Math.atan2(stepRise, arcLen);
     flightMesh.castShadow = true;
     flightMesh.receiveShadow = true;
     castle.add(flightMesh);
 
-    physics.addFloor(px - 3.6, px + 3.6, pz - 3.6, pz + 3.6, (y0 + y1) / 2 + 0.35);
+    const dirX = -Math.sin(am);
+    const dirZ = Math.cos(am);
+    physics.addRotatedFloor(px, pz, 3.8, segLen + 0.8, -am, (x, z) => {
+      const proj = (x - px) * dirX + (z - pz) * dirZ;
+      const t = THREE.MathUtils.clamp(proj / arcLen + 0.5, 0, 1);
+      return y0 + t * stepRise + 0.25;
+    });
   }
 
   // Pinnacle Cone at 300m

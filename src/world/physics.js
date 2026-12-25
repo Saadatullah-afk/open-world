@@ -9,7 +9,9 @@ import { getHeightAt } from './terrain.js';
 export class PhysicsWorld {
   constructor() {
     this.boxColliders = [];
+    this.orientedBoxColliders = [];
     this.floorSurfaces = [];
+    this.rotatedFloors = [];
   }
 
   addBox(minX, minY, minZ, maxX, maxY, maxZ) {
@@ -20,21 +22,62 @@ export class PhysicsWorld {
     this.addBox(cx - w / 2, cy, cz - d / 2, cx + w / 2, cy + h, cz + d / 2);
   }
 
+  addOrientedBox(cx, minY, cz, w, h, d, rotY) {
+    this.orientedBoxColliders.push({
+      cx,
+      minY,
+      maxY: minY + h,
+      cz,
+      hw: w / 2,
+      hd: d / 2,
+      c: Math.cos(rotY),
+      s: Math.sin(rotY),
+    });
+  }
+
   addFloor(minX, maxX, minZ, maxZ, yOrFn) {
     this.floorSurfaces.push({ minX, maxX, minZ, maxZ, yOrFn });
   }
 
+  addRotatedFloor(cx, cz, w, d, rotY, yOrFn) {
+    this.rotatedFloors.push({
+      cx,
+      cz,
+      hw: w / 2,
+      hd: d / 2,
+      c: Math.cos(rotY),
+      s: Math.sin(rotY),
+      yOrFn,
+    });
+  }
+
   /**
-   * Returns highest walkable ground Y at (x, z) that is <= feetY + maxStepUp
+   * Returns highest walkable ground Y at (x, z) that is <= max(feetY, prevY) + maxStepUp
+   * or catches thin floors when falling from above (prevY >= sy - 0.15 && feetY <= sy).
    */
-  getGroundY(x, z, feetY, maxStepUp = 0.85) {
+  getGroundY(x, z, feetY, maxStepUp = 0.85, prevY = feetY) {
     let bestY = getHeightAt(x, z);
+    const maxAllowed = Math.max(feetY, prevY) + maxStepUp;
 
     for (let i = 0; i < this.floorSurfaces.length; i++) {
       const f = this.floorSurfaces[i];
       if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ) {
         const sy = typeof f.yOrFn === 'function' ? f.yOrFn(x, z) : f.yOrFn;
-        if (sy <= feetY + maxStepUp && sy > bestY) {
+        if ((sy <= maxAllowed || (prevY >= sy - 0.15 && feetY <= sy)) && sy > bestY) {
+          bestY = sy;
+        }
+      }
+    }
+
+    for (let i = 0; i < this.rotatedFloors.length; i++) {
+      const rf = this.rotatedFloors[i];
+      const dx = x - rf.cx;
+      const dz = z - rf.cz;
+      const lx = dx * rf.c - dz * rf.s;
+      const lz = dx * rf.s + dz * rf.c;
+      if (lx >= -rf.hw && lx <= rf.hw && lz >= -rf.hd && lz <= rf.hd) {
+        const sy = typeof rf.yOrFn === 'function' ? rf.yOrFn(x, z) : rf.yOrFn;
+        if ((sy <= maxAllowed || (prevY >= sy - 0.15 && feetY <= sy)) && sy > bestY) {
           bestY = sy;
         }
       }
@@ -43,7 +86,7 @@ export class PhysicsWorld {
   }
 
   /**
-   * Resolves horizontal circle-vs-AABB collisions for a character at (pos.x, pos.y, pos.z)
+   * Resolves horizontal circle-vs-AABB and circle-vs-OBB collisions for a character at (pos.x, pos.y, pos.z)
    */
   resolveHorizontal(pos, radius = 0.42, height = 1.65) {
     const feetY = pos.y + 0.15;
@@ -78,6 +121,45 @@ export class PhysicsWorld {
             else if (m === front) pos.z = b.minZ - radius;
             else pos.z = b.maxZ + radius;
           }
+        }
+      }
+
+      for (let i = 0; i < this.orientedBoxColliders.length; i++) {
+        const ob = this.orientedBoxColliders[i];
+        if (headY <= ob.minY || feetY >= ob.maxY) continue;
+
+        const dx = pos.x - ob.cx;
+        const dz = pos.z - ob.cz;
+        // Rotate player offset into box local space (-rotY)
+        let lx = dx * ob.c - dz * ob.s;
+        let lz = dx * ob.s + dz * ob.c;
+
+        const closestX = Math.max(-ob.hw, Math.min(lx, ob.hw));
+        const closestZ = Math.max(-ob.hd, Math.min(lz, ob.hd));
+        const ox = lx - closestX;
+        const oz = lz - closestZ;
+        const distSq = ox * ox + oz * oz;
+
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq);
+          if (dist > 0.0001) {
+            const push = radius - dist;
+            lx += (ox / dist) * push;
+            lz += (oz / dist) * push;
+          } else {
+            const left = Math.abs(lx + ob.hw);
+            const right = Math.abs(ob.hw - lx);
+            const front = Math.abs(lz + ob.hd);
+            const back = Math.abs(ob.hd - lz);
+            const m = Math.min(left, right, front, back);
+            if (m === left) lx = -ob.hw - radius;
+            else if (m === right) lx = ob.hw + radius;
+            else if (m === front) lz = -ob.hd - radius;
+            else lz = ob.hd + radius;
+          }
+          // Rotate pushed local offset back to world space (+rotY)
+          pos.x = ob.cx + lx * ob.c + lz * ob.s;
+          pos.z = ob.cz - lx * ob.s + lz * ob.c;
         }
       }
     }

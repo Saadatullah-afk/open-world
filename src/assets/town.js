@@ -9,17 +9,6 @@ function seeded(seed) {
   };
 }
 
-/**
- * Helper to register a rotated wall collider as an approximate AABB in PhysicsWorld
- */
-function addRotatedBoxCollider(physics, cx, cy, cz, w, h, d, rotY) {
-  const cos = Math.abs(Math.cos(rotY));
-  const sin = Math.abs(Math.sin(rotY));
-  const bw = w * cos + d * sin;
-  const bd = w * sin + d * cos;
-  physics.addBox(cx - bw / 2, cy, cz - bd / 2, cx + bw / 2, cy + h, cz + bd / 2);
-}
-
 function localToWorld(ox, oy, oz, lx, ly, lz, rotY) {
   const c = Math.cos(rotY);
   const s = Math.sin(rotY);
@@ -246,12 +235,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     hg.add(floorMesh);
 
     // Register walkable floor inside house
-    addRotatedBoxCollider(physics, cfg.x, hy, cfg.z, 0, 0, 0, 0); // no-op
-    const cos = Math.abs(Math.cos(cfg.rot));
-    const sin = Math.abs(Math.sin(cfg.rot));
-    const fw = (w * cos + d * sin) / 2;
-    const fd = (w * sin + d * cos) / 2;
-    physics.addFloor(cfg.x - fw, cfg.x + fw, cfg.z - fd, cfg.z + fd, hy + 0.29);
+    physics.addRotatedFloor(cfg.x, cfg.z, w, d, cfg.rot, hy + 0.29);
 
     // Back Wall
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, h, wallT), wallMat);
@@ -260,7 +244,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     backWall.receiveShadow = true;
     hg.add(backWall);
     const bwWorld = localToWorld(cfg.x, hy, cfg.z, 0, 0.24, -d / 2 + wallT / 2, cfg.rot);
-    addRotatedBoxCollider(physics, bwWorld.x, bwWorld.y, bwWorld.z, w, h, wallT, cfg.rot);
+    physics.addOrientedBox(bwWorld.x, bwWorld.y, bwWorld.z, w, h, wallT, cfg.rot);
 
     // Left & Right Walls
     for (const side of [-1, 1]) {
@@ -270,7 +254,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       sideWall.receiveShadow = true;
       hg.add(sideWall);
       const swWorld = localToWorld(cfg.x, hy, cfg.z, side * (w / 2 - wallT / 2), 0.24, 0, cfg.rot);
-      addRotatedBoxCollider(physics, swWorld.x, swWorld.y, swWorld.z, wallT, h, d, cfg.rot);
+      physics.addOrientedBox(swWorld.x, swWorld.y, swWorld.z, wallT, h, d, cfg.rot);
 
       // Side Window
       const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 1.1), windowGlassMat);
@@ -288,7 +272,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       fSeg.receiveShadow = true;
       hg.add(fSeg);
       const fwPos = localToWorld(cfg.x, hy, cfg.z, lx, 0.24, d / 2 - wallT / 2, cfg.rot);
-      addRotatedBoxCollider(physics, fwPos.x, fwPos.y, fwPos.z, segW, h, wallT, cfg.rot);
+      physics.addOrientedBox(fwPos.x, fwPos.y, fwPos.z, segW, h, wallT, cfg.rot);
 
       // Front window
       const fwin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.08), windowGlassMat);

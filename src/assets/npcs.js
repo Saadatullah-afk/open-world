@@ -454,7 +454,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
     }
   }
 
-  return { update };
+  return { update, pos: root.position };
 }
 
 export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables) {
@@ -483,7 +483,9 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       hasApron: i % 4 === 0,
     });
 
-    const home = housesMeta[i % housesMeta.length];
+    const home = housesMeta.length > 0
+      ? housesMeta[i % housesMeta.length]
+      : { insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
     const startX = (Math.random() - 0.5) * 60;
     const startZ = (Math.random() - 0.5) * 50;
     rig.root.position.set(startX, getHeightAt(startX, startZ), startZ);
@@ -578,6 +580,11 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         if (!night) {
           n.waitTimer = 3 + Math.random() * 5;
           n.target.set((Math.random() - 0.5) * 76, 2, (Math.random() - 0.5) * 64);
+        } else {
+          n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
+          n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
+          n.rig.armL.rotation.x = THREE.MathUtils.damp(n.rig.armL.rotation.x, 0, 10, dt);
+          n.rig.armR.rotation.x = THREE.MathUtils.damp(n.rig.armR.rotation.x, 0, 10, dt);
         }
       } else {
         const spd = 2.0;

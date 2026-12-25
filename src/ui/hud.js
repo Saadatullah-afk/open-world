@@ -158,6 +158,8 @@ export class HudSystem {
     const btnRainy = document.getElementById('btn-rainy');
     const btnDay = document.getElementById('btn-day');
     const btnNight = document.getElementById('btn-night');
+    this.btnDay = btnDay;
+    this.btnNight = btnNight;
 
     btnSunny.onclick = (e) => {
       e.stopPropagation();
@@ -273,6 +275,18 @@ export class HudSystem {
     }
   }
 
+  isAnyModalOpen() {
+    return (
+      this.questsModal.classList.contains('visible') ||
+      this.controlsModal.classList.contains('visible')
+    );
+  }
+
+  closeModals() {
+    this.questsModal.classList.remove('visible');
+    this.controlsModal.classList.remove('visible');
+  }
+
   openDialogue(speaker, role, text, onClose = null) {
     this.dialogueOpen = true;
     this.onDialogueClose = onClose;
@@ -281,6 +295,9 @@ export class HudSystem {
     this.dlgText.textContent = text;
     this.dialogueBox.classList.add('visible');
     this.interactPrompt.classList.remove('visible');
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
   }
 
   closeDialogue() {
@@ -310,6 +327,9 @@ export class HudSystem {
 
     this.hudTime.textContent = this.env.getFormattedTime();
     this.hudWeather.textContent = this.env.weather === 'rainy' ? '🌧 Rainy' : '☀ Sunny';
+    const night = this.env.isNight();
+    this.btnDay.classList.toggle('active', !night);
+    this.btnNight.classList.toggle('active', night);
     this.postureBadge.innerHTML = `<strong>KAYE</strong> · ${postureLabel}`;
 
     this.drawMinimap(playerPos, cameraYaw, landmarks);
