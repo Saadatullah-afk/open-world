@@ -1,0 +1,243 @@
+import * as THREE from 'three';
+import { getHeightAt } from '../world/terrain.js';
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks, interactables) {
+  const group = new THREE.Group();
+  group.name = 'SnowyMountainsAndDragon';
+  const r = seeded(5551);
+
+  const rockMat = new THREE.MeshStandardMaterial({
+    map: texLib.rock,
+    normalMap: texLib.rockNormal,
+    roughness: 0.88,
+  });
+  const snowMat = new THREE.MeshStandardMaterial({
+    map: texLib.snow,
+    normalMap: texLib.snowNormal,
+    roughness: 0.72,
+  });
+  const pineMat = new THREE.MeshStandardMaterial({ color: '#274f38', roughness: 0.85 });
+  const barkMat = new THREE.MeshStandardMaterial({
+    map: texLib.bark,
+    normalMap: texLib.barkNormal,
+    roughness: 0.9,
+  });
+
+  // 1. Alpine Crags & Snow-Dusted Pine Trees
+  const dummy = new THREE.Object3D();
+  const cragGeo = new THREE.DodecahedronGeometry(4.5, 0);
+  const cragInst = new THREE.InstancedMesh(cragGeo, rockMat, 75);
+  cragInst.castShadow = true;
+  cragInst.receiveShadow = true;
+  for (let i = 0; i < 75; i++) {
+    const cx = -130 - r() * 240;
+    const cz = 140 + r() * 230;
+    if (Math.hypot(cx + 235, cz - 255) < 22) continue;
+    const cy = getHeightAt(cx, cz);
+    dummy.position.set(cx, cy - 2.4, cz);
+    dummy.rotation.set(r(), r() * Math.PI, r());
+    const s = 0.7 + r() * 1.6;
+    dummy.scale.set(s, s * 1.3, s);
+    dummy.updateMatrix();
+    cragInst.setMatrixAt(i, dummy.matrix);
+  }
+  cragInst.instanceMatrix.needsUpdate = true;
+  group.add(cragInst);
+
+  // Snow-dusted Alpine Pines
+  for (let i = 0; i < 65; i++) {
+    const px = -100 - r() * 250;
+    const pz = 110 + r() * 240;
+    if (Math.hypot(px + 235, pz - 255) < 20) continue;
+    const py = getHeightAt(px, pz);
+    if (py < 4) continue;
+    const pg = new THREE.Group();
+    pg.position.set(px, py, pz);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.42, 3.2, 7), barkMat);
+    trunk.position.y = 1.6;
+    pg.add(trunk);
+    for (let tier = 0; tier < 3; tier++) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(2.3 - tier * 0.5, 3.0, 8), pineMat);
+      cone.position.y = 3.2 + tier * 1.7;
+      cone.castShadow = true;
+      pg.add(cone);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.7 - tier * 0.4, 1.4, 8), snowMat);
+      cap.position.y = 3.9 + tier * 1.7;
+      pg.add(cap);
+    }
+    group.add(pg);
+  }
+
+  // 2. Large Sleeping White Dragon at Dragon's Peak (-235, 44, 255)
+  const dx = -235;
+  const dy = 44.0;
+  const dz = 255;
+
+  const scaleMat = new THREE.MeshStandardMaterial({
+    map: texLib.dragonScale,
+    normalMap: texLib.dragonScaleNormal,
+    roughness: 0.42,
+    metalness: 0.12,
+  });
+  const wingMembraneMat = new THREE.MeshStandardMaterial({
+    color: '#d9e8f5',
+    roughness: 0.55,
+    side: THREE.DoubleSide,
+  });
+  const hornMat = new THREE.MeshStandardMaterial({ color: '#b8c8d8', roughness: 0.35, metalness: 0.25 });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: '#7ee8ff',
+    emissive: '#38bdf8',
+    emissiveIntensity: 0.15,
+  });
+
+  const dragon = new THREE.Group();
+  dragon.position.set(dx, dy, dz);
+  dragon.rotation.y = Math.PI * 0.22;
+
+  // Massive Sleeping Torso
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(2.6, 5.8, 12, 18), scaleMat);
+  torso.rotation.x = Math.PI / 2;
+  torso.position.set(0, 2.3, 0);
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+  dragon.add(torso);
+
+  // Coiled Segmented Tail
+  const tailSegments = [];
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Mesh(new THREE.SphereGeometry(1.5 - i * 0.2, 12, 10), scaleMat);
+    const ang = i * 0.38;
+    seg.position.set(Math.sin(ang) * (2.5 + i * 0.9), 1.1, -4.2 - Math.cos(ang) * i * 1.1);
+    seg.castShadow = true;
+    dragon.add(seg);
+    tailSegments.push(seg);
+  }
+
+  // Folded Sweeping Wings
+  const wings = [];
+  for (const s of [-1, 1]) {
+    const wingPivot = new THREE.Group();
+    wingPivot.position.set(s * 2.1, 3.6, 1.0);
+    const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 7.5, 8), scaleMat);
+    spar.rotation.z = s * -0.9;
+    spar.rotation.x = -0.35;
+    spar.position.set(s * 2.6, 1.6, -1.8);
+    spar.castShadow = true;
+    wingPivot.add(spar);
+
+    const mem = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 4.2, 3, 2), wingMembraneMat);
+    mem.position.set(s * 3.0, 0.8, -2.1);
+    mem.rotation.y = s * 0.35;
+    mem.rotation.x = 0.45;
+    mem.castShadow = true;
+    wingPivot.add(mem);
+    dragon.add(wingPivot);
+    wings.push(wingPivot);
+  }
+
+  // Resting Neck & Sculpted Horned Head
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 2.2, 4.2);
+  dragon.add(headPivot);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 3.4, 12), scaleMat);
+  neck.rotation.x = Math.PI / 2.3;
+  neck.position.set(0, 0.3, 1.2);
+  neck.castShadow = true;
+  headPivot.add(neck);
+
+  const skull = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.5, 2.8), scaleMat);
+  skull.position.set(0, 0.45, 3.4);
+  skull.castShadow = true;
+  headPivot.add(skull);
+
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.05, 2.1), scaleMat);
+  snout.position.set(0, 0.25, 5.2);
+  snout.castShadow = true;
+  headPivot.add(snout);
+
+  for (const s of [-1, 1]) {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.32, 2.4, 8), hornMat);
+    horn.position.set(s * 0.85, 1.45, 2.2);
+    horn.rotation.x = -0.95;
+    horn.rotation.z = -s * 0.25;
+    headPivot.add(horn);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), eyeMat);
+    eye.position.set(s * 0.96, 0.65, 4.1);
+    headPivot.add(eye);
+  }
+
+  group.add(dragon);
+  physics.addBox(dx - 4.5, dy, dz - 5.5, dx + 4.5, dy + 6, dz + 7.5);
+  landmarks.push({ x: dx, z: dz, color: '#eef7ff', size: 8 });
+
+  let petWakeTimer = 0;
+  interactables.push({
+    pos: new THREE.Vector3(dx + 3.2, dy, dz + 5.5),
+    radius: 6.0,
+    label: 'Pet the White Dragon',
+    onInteract: (player, hud) => {
+      player.petTimer = 2.2;
+      petWakeTimer = 5.0;
+      hud.openDialogue(
+        'Frostwing',
+        'Ancient White Dragon',
+        '*Frostwing opens a glowing ice-blue eye and rumbles softly with a warm, contented purr as you pet his snowy scales.*'
+      );
+    },
+  });
+
+  // Drifting Alpine Snowfall Particles
+  const snowCount = 900;
+  const snowGeo = new THREE.BufferGeometry();
+  const snowPos = new Float32Array(snowCount * 3);
+  for (let i = 0; i < snowCount; i++) {
+    snowPos[i * 3] = dx + (Math.random() - 0.5) * 140;
+    snowPos[i * 3 + 1] = dy - 10 + Math.random() * 55;
+    snowPos[i * 3 + 2] = dz + (Math.random() - 0.5) * 140;
+  }
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+  const snowPts = new THREE.Points(
+    snowGeo,
+    new THREE.PointsMaterial({ color: '#ffffff', size: 0.38, transparent: true, opacity: 0.78 })
+  );
+  group.add(snowPts);
+
+  scene.add(group);
+
+  function update(dt, time) {
+    // Rhythmic sleeping breath
+    const breath = 1 + Math.sin(time * 1.15) * 0.045;
+    torso.scale.set(breath, 1, breath);
+
+    if (petWakeTimer > 0) {
+      petWakeTimer -= dt;
+      headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, -0.22, 4, dt);
+      eyeMat.emissiveIntensity = THREE.MathUtils.damp(eyeMat.emissiveIntensity, 1.8, 5, dt);
+    } else {
+      headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, Math.sin(time * 1.15) * 0.03, 4, dt);
+      eyeMat.emissiveIntensity = THREE.MathUtils.damp(eyeMat.emissiveIntensity, 0.12, 4, dt);
+    }
+
+    // Drift alpine snow
+    const pos = snowPts.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let y = pos.getY(i) - dt * 3.2;
+      if (y < dy - 12) y = dy + 42;
+      pos.setY(i, y);
+    }
+    pos.needsUpdate = true;
+  }
+
+  return { group, update };
+}

@@ -1,0 +1,381 @@
+import { getRiverCenterX } from '../world/terrain.js';
+
+export class HudSystem {
+  constructor(rootEl, env, onToggleMap) {
+    this.env = env;
+    this.onToggleMap = onToggleMap;
+    this.mapOpen = false;
+    this.dialogueOpen = false;
+    this.onDialogueClose = null;
+
+    rootEl.insertAdjacentHTML(
+      'beforeend',
+      `
+      <div class="location-banner" id="loc-banner">
+        <div class="loc-title" id="loc-title">Oakhaven Town</div>
+        <div class="loc-sub" id="loc-sub">Medieval Market & Cottages</div>
+      </div>
+
+      <div class="top-right-controls">
+        <button class="hud-pill-btn" id="btn-map">Map (Tab)</button>
+        <button class="hud-pill-btn" id="btn-controls">Controls</button>
+      </div>
+
+      <div class="bottom-left-hud">
+        <div class="minimap-wrap">
+          <canvas id="minimap-canvas" width="160" height="110"></canvas>
+        </div>
+        <div class="compass-bar">
+          <span>COMPASS</span>
+          <span class="compass-dir" id="compass-dir">N</span>
+          <span id="compass-deg">0°</span>
+        </div>
+        <div class="env-row">
+          <span id="hud-time">10:30 AM</span>
+          <span id="hud-weather">☀ Sunny</span>
+        </div>
+        <div class="env-controls">
+          <button class="env-btn active" id="btn-sunny">☀ Sunny</button>
+          <button class="env-btn" id="btn-rainy">🌧 Rainy</button>
+          <button class="env-btn active" id="btn-day">🌤 Day</button>
+          <button class="env-btn" id="btn-night">🌙 Night</button>
+        </div>
+      </div>
+
+      <div class="posture-badge" id="posture-badge">
+        <strong>KAYE</strong> · Standing
+      </div>
+
+      <div class="interact-prompt" id="interact-prompt">
+        <span class="key-cap">E</span>
+        <span id="interact-label">Talk</span>
+      </div>
+
+      <div class="dialogue-box" id="dialogue-box">
+        <div class="dialogue-header">
+          <span class="dialogue-speaker" id="dlg-speaker">Bob</span>
+          <span class="dialogue-role" id="dlg-role">Town Cat</span>
+        </div>
+        <div class="dialogue-text" id="dlg-text">Hello, darling!</div>
+        <div class="dialogue-footer">
+          <button class="dialogue-btn" id="dlg-close">Close (E / Esc)</button>
+        </div>
+      </div>
+
+      <div class="world-map-overlay" id="world-map-overlay">
+        <div class="world-map-card">
+          <div class="world-map-header">
+            <h2>Realm of Oakhaven — World Map</h2>
+            <button class="hud-pill-btn" id="btn-close-map">Close (Tab)</button>
+          </div>
+          <canvas id="fullmap-canvas" width="800" height="600"></canvas>
+          <div class="world-map-legend">
+            <span>🟡 KAYE (You)</span>
+            <span>🏰 Grand 300m Citadel (North)</span>
+            <span>🏘 Oakhaven Town (Center)</span>
+            <span>🌉 River & Bridge (East)</span>
+            <span>🌿 Elven Woods & Café (Far East)</span>
+            <span>🐉 Snowy Mountains & White Dragon (Southwest)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-modal" id="controls-modal">
+        <div class="controls-card">
+          <h3>Controls</h3>
+          <div class="controls-grid">
+            <strong>W A S D</strong><span>Move KAYE</span>
+            <strong>Mouse</strong><span>Look / Orbit Camera (Click screen to lock)</span>
+            <strong>Scroll</strong><span>Zoom Camera</span>
+            <strong>Shift</strong><span>Run</span>
+            <strong>Space</strong><span>Jump</span>
+            <strong>C</strong><span>Toggle Crouch</span>
+            <strong>X</strong><span>Toggle Lie Down</span>
+            <strong>E</strong><span>Interact / Talk / Sit / Pet</span>
+            <strong>Tab</strong><span>Open / Close World Map</span>
+          </div>
+          <button class="dialogue-btn" id="btn-close-controls">Got it</button>
+        </div>
+      </div>
+
+      <div class="start-overlay" id="start-overlay">
+        <div class="start-card">
+          <h1>KAYE: Chronicles of the Realm</h1>
+          <p>
+            Explore Oakhaven Town's 30 enterable cottages, cross the reflecting river into the sunlit Elven Woods & Café,
+            climb the 300-meter Royal Citadel tower, and ascend the snowy peaks to meet the White Dragon.
+          </p>
+          <button class="start-btn" id="btn-start-game">Enter the Realm</button>
+        </div>
+      </div>
+    `
+    );
+
+    this.locTitle = document.getElementById('loc-title');
+    this.locSub = document.getElementById('loc-sub');
+    this.compassDir = document.getElementById('compass-dir');
+    this.compassDeg = document.getElementById('compass-deg');
+    this.hudTime = document.getElementById('hud-time');
+    this.hudWeather = document.getElementById('hud-weather');
+    this.postureBadge = document.getElementById('posture-badge');
+    this.interactPrompt = document.getElementById('interact-prompt');
+    this.interactLabel = document.getElementById('interact-label');
+    this.dialogueBox = document.getElementById('dialogue-box');
+    this.dlgSpeaker = document.getElementById('dlg-speaker');
+    this.dlgRole = document.getElementById('dlg-role');
+    this.dlgText = document.getElementById('dlg-text');
+    this.worldMapOverlay = document.getElementById('world-map-overlay');
+    this.controlsModal = document.getElementById('controls-modal');
+    this.startOverlay = document.getElementById('start-overlay');
+
+    this.minimapCtx = document.getElementById('minimap-canvas').getContext('2d');
+    this.fullmapCtx = document.getElementById('fullmap-canvas').getContext('2d');
+
+    // Weather & Time buttons
+    const btnSunny = document.getElementById('btn-sunny');
+    const btnRainy = document.getElementById('btn-rainy');
+    const btnDay = document.getElementById('btn-day');
+    const btnNight = document.getElementById('btn-night');
+
+    btnSunny.onclick = (e) => {
+      e.stopPropagation();
+      env.setWeather('sunny');
+      btnSunny.classList.add('active');
+      btnRainy.classList.remove('active');
+    };
+    btnRainy.onclick = (e) => {
+      e.stopPropagation();
+      env.setWeather('rainy');
+      btnRainy.classList.add('active');
+      btnSunny.classList.remove('active');
+    };
+    btnDay.onclick = (e) => {
+      e.stopPropagation();
+      env.setDay();
+      btnDay.classList.add('active');
+      btnNight.classList.remove('active');
+    };
+    btnNight.onclick = (e) => {
+      e.stopPropagation();
+      env.setNight();
+      btnNight.classList.add('active');
+      btnDay.classList.remove('active');
+    };
+
+    document.getElementById('btn-map').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleMap();
+    };
+    document.getElementById('btn-close-map').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleMap(false);
+    };
+    document.getElementById('btn-controls').onclick = (e) => {
+      e.stopPropagation();
+      this.controlsModal.classList.toggle('visible');
+    };
+    document.getElementById('btn-close-controls').onclick = (e) => {
+      e.stopPropagation();
+      this.controlsModal.classList.remove('visible');
+    };
+    document.getElementById('dlg-close').onclick = (e) => {
+      e.stopPropagation();
+      this.closeDialogue();
+    };
+  }
+
+  onStartClick(cb) {
+    document.getElementById('btn-start-game').onclick = () => {
+      this.startOverlay.classList.add('hidden');
+      cb();
+    };
+  }
+
+  toggleMap(force) {
+    this.mapOpen = force !== undefined ? force : !this.mapOpen;
+    this.worldMapOverlay.classList.toggle('visible', this.mapOpen);
+    if (this.mapOpen && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+    if (this.onToggleMap) this.onToggleMap(this.mapOpen);
+  }
+
+  showInteract(label) {
+    if (label && !this.dialogueOpen) {
+      this.interactLabel.textContent = label;
+      this.interactPrompt.classList.add('visible');
+    } else {
+      this.interactPrompt.classList.remove('visible');
+    }
+  }
+
+  openDialogue(speaker, role, text, onClose = null) {
+    this.dialogueOpen = true;
+    this.onDialogueClose = onClose;
+    this.dlgSpeaker.textContent = speaker;
+    this.dlgRole.textContent = role;
+    this.dlgText.textContent = text;
+    this.dialogueBox.classList.add('visible');
+    this.interactPrompt.classList.remove('visible');
+  }
+
+  closeDialogue() {
+    if (!this.dialogueOpen) return;
+    this.dialogueOpen = false;
+    this.dialogueBox.classList.remove('visible');
+    if (this.onDialogueClose) {
+      const cb = this.onDialogueClose;
+      this.onDialogueClose = null;
+      cb();
+    }
+  }
+
+  update(playerPos, cameraYaw, locInfo, postureLabel, landmarks = []) {
+    if (this.locTitle.textContent !== locInfo.title) {
+      this.locTitle.textContent = locInfo.title;
+      this.locSub.textContent = locInfo.subtitle;
+    }
+
+    // Compass (0 deg = North = -Z)
+    let deg = ((-cameraYaw * 180) / Math.PI) % 360;
+    if (deg < 0) deg += 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const idx = Math.round(deg / 45) % 8;
+    this.compassDir.textContent = dirs[idx];
+    this.compassDeg.textContent = `${Math.round(deg)}°`;
+
+    this.hudTime.textContent = this.env.getFormattedTime();
+    this.hudWeather.textContent = this.env.weather === 'rainy' ? '🌧 Rainy' : '☀ Sunny';
+    this.postureBadge.innerHTML = `<strong>KAYE</strong> · ${postureLabel}`;
+
+    this.drawMinimap(playerPos, cameraYaw, landmarks);
+    if (this.mapOpen) {
+      this.drawFullMap(playerPos, cameraYaw, landmarks);
+    }
+  }
+
+  drawMinimap(playerPos, cameraYaw, landmarks) {
+    const ctx = this.minimapCtx;
+    const w = 160;
+    const h = 110;
+    ctx.fillStyle = '#2d4d32';
+    ctx.fillRect(0, 0, w, h);
+
+    // Local radar around player
+    const scale = 0.44;
+    const cx = w / 2;
+    const cy = h / 2;
+    const toMap = (wx, wz) => [cx + (wx - playerPos.x) * scale, cy + (wz - playerPos.z) * scale];
+
+    // River strip
+    ctx.strokeStyle = '#3b82b6';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    for (let wz = playerPos.z - 180; wz <= playerPos.z + 180; wz += 16) {
+      const [mx, my] = toMap(getRiverCenterX(wz), wz);
+      if (wz === playerPos.z - 180) ctx.moveTo(mx, my);
+      else ctx.lineTo(mx, my);
+    }
+    ctx.stroke();
+
+    // Landmarks / houses
+    for (const lm of landmarks) {
+      const [mx, my] = toMap(lm.x, lm.z);
+      if (mx < -12 || mx > w + 12 || my < -12 || my > h + 12) continue;
+      ctx.fillStyle = lm.color || '#d8b77c';
+      const s = lm.size || 4;
+      ctx.fillRect(mx - s / 2, my - s / 2, s, s);
+    }
+
+    // Player arrow
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-cameraYaw);
+    ctx.fillStyle = '#f0cf7b';
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(5, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawFullMap(playerPos, cameraYaw, landmarks) {
+    const ctx = this.fullmapCtx;
+    const w = 800;
+    const h = 600;
+    ctx.fillStyle = '#2d5336';
+    ctx.fillRect(0, 0, w, h);
+
+    const toMap = (wx, wz) => [((wx + 420) / 840) * w, ((wz + 420) / 840) * h];
+
+    // Snowy mountains zone
+    const [mx0, mz0] = toMap(-250, 255);
+    const grad = ctx.createRadialGradient(mx0, mz0, 15, mx0, mz0, 150);
+    grad.addColorStop(0, '#eef5fc');
+    grad.addColorStop(0.55, '#8c98a6');
+    grad.addColorStop(1, 'rgba(45,83,54,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(mx0, mz0, 150, 0, Math.PI * 2);
+    ctx.fill();
+
+    // River
+    ctx.strokeStyle = '#3b88c3';
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    for (let wz = -420; wz <= 420; wz += 18) {
+      const [rx, rz] = toMap(getRiverCenterX(wz), wz);
+      if (wz === -420) ctx.moveTo(rx, rz);
+      else ctx.lineTo(rx, rz);
+    }
+    ctx.stroke();
+
+    // Landmarks
+    for (const lm of landmarks) {
+      const [lx, lz] = toMap(lm.x, lm.z);
+      ctx.fillStyle = lm.color || '#d8b77c';
+      const s = (lm.size || 4) * 1.1;
+      ctx.fillRect(lx - s / 2, lz - s / 2, s, s);
+    }
+
+    // Labels
+    ctx.font = 'bold 14px Cinzel, serif';
+    ctx.fillStyle = '#f6f3e8';
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.92)';
+    ctx.lineWidth = 4;
+    ctx.textAlign = 'center';
+    const labels = [
+      ['Grand Citadel (300m)', 0, -230],
+      ['Oakhaven Town', 0, 0],
+      ['Bridge', 148, -14],
+      ['Elven Woods & Café', 260, 20],
+      ["Dragon's Peak", -235, 255],
+    ];
+    for (const [text, wx, wz] of labels) {
+      const [lx, lz] = toMap(wx, wz);
+      ctx.strokeText(text, lx, lz - 12);
+      ctx.fillText(text, lx, lz - 12);
+    }
+
+    // Player marker
+    const [px, pz] = toMap(playerPos.x, playerPos.z);
+    ctx.save();
+    ctx.translate(px, pz);
+    ctx.rotate(-cameraYaw);
+    ctx.fillStyle = '#f0cf7b';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(7, 8);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-7, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}

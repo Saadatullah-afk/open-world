@@ -1,0 +1,324 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+
+import { createTextureLibrary } from './assets/textures.js';
+import { createTerrain, getHeightAt, getLocationInfo } from './world/terrain.js';
+import { PhysicsWorld } from './world/physics.js';
+import { ThirdPersonCamera } from './world/camera.js';
+import { EnvironmentSystem } from './world/environment.js';
+import { createKayeCharacter } from './assets/characterKay.js';
+import { createMedievalTown } from './assets/town.js';
+import { createBobCat, createTownspeopleAndPigeons } from './assets/npcs.js';
+import { createRiverBridgeAndForest } from './assets/nature.js';
+import { createMonumentalCastle } from './assets/castle.js';
+import { createSnowyMountainsAndDragon } from './assets/mountains.js';
+import { HudSystem } from './ui/hud.js';
+
+const root = document.getElementById('game-root');
+
+// Renderer with soft shadows & ACES Filmic tone mapping
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.domElement.id = 'game-canvas';
+root.appendChild(renderer.domElement);
+
+// Scene & Camera
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 1100);
+
+// Post-Processing Pipeline (RenderPass -> Subtle UnrealBloomPass -> OutputPass)
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.28, 0.55, 0.88);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+// Core Systems
+const texLib = createTextureLibrary();
+const physics = new PhysicsWorld();
+const env = new EnvironmentSystem(scene);
+const camCtrl = new ThirdPersonCamera(camera, renderer.domElement);
+const hud = new HudSystem(root, env);
+
+// Terrain
+const terrain = createTerrain(texLib);
+scene.add(terrain);
+
+// World Geometry Group for camera collision checks
+const cameraColliders = [terrain];
+const landmarks = [];
+const interactables = [];
+
+// Stage 2: Oakhaven Medieval Town (30 varied enterable furnished houses, Bob, townspeople, pigeons)
+const town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables);
+cameraColliders.push(town.townGroup);
+const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks);
+const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables);
+
+// Stage 3: Reflective River, Arched Bridge, Dense Elven Forest & Whispering Leaf Pub/Café
+const nature = createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables);
+cameraColliders.push(nature.group);
+
+// Stage 4: Monumental 300-Meter Castle, Throne Room, Residents & Climbable Tower Staircase
+const castle = createMonumentalCastle(scene, texLib, physics, env, landmarks, interactables);
+cameraColliders.push(castle.group);
+
+// Stage 5: Snowy Mountains & Large Sleeping White Dragon
+const mountains = createSnowyMountainsAndDragon(scene, texLib, physics, landmarks, interactables);
+cameraColliders.push(mountains.group);
+
+// Playable Heroine: Kareema ("KAYE")
+const kaye = createKayeCharacter();
+const startY = getHeightAt(0, 14);
+kaye.root.position.set(0, startY, 14);
+scene.add(kaye.root);
+
+// Player State
+const player = {
+  pos: kaye.root.position,
+  velY: 0,
+  yaw: Math.PI,
+  speed: 0,
+  grounded: true,
+  crouch: false,
+  lieDown: false,
+  sit: false,
+  sitTarget: null,
+  petTimer: 0,
+};
+
+// Input State
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  const code = e.code;
+  if (code === 'Tab') {
+    e.preventDefault();
+    hud.toggleMap();
+    return;
+  }
+  if (code === 'Escape') {
+    hud.closeDialogue();
+    if (hud.mapOpen) hud.toggleMap(false);
+    return;
+  }
+  keys[code] = true;
+
+  if (hud.dialogueOpen) {
+    if (code === 'KeyE' || code === 'Space' || code === 'Enter') {
+      hud.closeDialogue();
+    }
+    return;
+  }
+
+  if (code === 'KeyC') {
+    player.crouch = !player.crouch;
+    if (player.crouch) player.lieDown = false;
+    player.sit = false;
+  } else if (code === 'KeyX') {
+    player.lieDown = !player.lieDown;
+    if (player.lieDown) player.crouch = false;
+    player.sit = false;
+  } else if (code === 'Space' && player.grounded) {
+    if (player.sit) {
+      player.sit = false;
+      player.sitTarget = null;
+    } else {
+      player.lieDown = false;
+      player.crouch = false;
+      player.velY = 8.4;
+      player.grounded = false;
+    }
+  } else if (code === 'KeyE') {
+    handleInteract();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+
+function tryPointerLock() {
+  try {
+    const res = renderer.domElement.requestPointerLock?.();
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {});
+    }
+  } catch {
+    // Fallback to mouse-drag orbit when pointer lock is unavailable
+  }
+}
+
+hud.onStartClick(() => {
+  tryPointerLock();
+});
+
+renderer.domElement.addEventListener('click', () => {
+  if (!hud.mapOpen && !hud.dialogueOpen && document.pointerLockElement !== renderer.domElement) {
+    tryPointerLock();
+  }
+});
+
+function getNearestInteractable() {
+  let best = null;
+  let bestDist = Infinity;
+  for (const item of interactables) {
+    const d = player.pos.distanceTo(item.pos);
+    const maxR = item.radius || 3.2;
+    if (d < maxR && d < bestDist) {
+      bestDist = d;
+      best = item;
+    }
+  }
+  return best;
+}
+
+function handleInteract() {
+  if (player.sit) {
+    player.sit = false;
+    player.sitTarget = null;
+    return;
+  }
+  const target = getNearestInteractable();
+  if (target && target.onInteract) {
+    target.onInteract(player, hud);
+  }
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Main Loop
+const clock = new THREE.Clock();
+let hudTick = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+
+  // Movement input
+  let moveX = 0;
+  let moveZ = 0;
+  if (!hud.dialogueOpen && !hud.mapOpen) {
+    if (keys['KeyW']) moveZ -= 1;
+    if (keys['KeyS']) moveZ += 1;
+    if (keys['KeyA']) moveX -= 1;
+    if (keys['KeyD']) moveX += 1;
+  }
+
+  const hasInput = moveX !== 0 || moveZ !== 0;
+  if (hasInput && (player.sit || player.lieDown)) {
+    player.sit = false;
+    player.sitTarget = null;
+    player.lieDown = false;
+  }
+
+  const running = Boolean(keys['ShiftLeft'] || keys['ShiftRight']) && !player.crouch;
+  const maxSpeed = player.crouch ? 3.2 : running ? 11.5 : 6.0;
+
+  if (hasInput && !player.sit) {
+    const len = Math.hypot(moveX, moveZ);
+    moveX /= len;
+    moveZ /= len;
+
+    // Camera-relative movement direction
+    const sinY = Math.sin(camCtrl.yaw);
+    const cosY = Math.cos(camCtrl.yaw);
+    const worldDX = moveX * cosY + moveZ * sinY;
+    const worldDZ = -moveX * sinY + moveZ * cosY;
+
+    player.speed = THREE.MathUtils.damp(player.speed, maxSpeed, 10, dt);
+    player.pos.x += worldDX * player.speed * dt;
+    player.pos.z += worldDZ * player.speed * dt;
+
+    const targetYaw = Math.atan2(worldDX, worldDZ);
+    let diff = targetYaw - player.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    player.yaw += diff * Math.min(1, dt * 12);
+  } else {
+    player.speed = THREE.MathUtils.damp(player.speed, 0, 12, dt);
+  }
+
+  // Collisions & Gravity
+  if (!player.sit) {
+    physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
+
+    player.velY -= 22.0 * dt;
+    player.pos.y += player.velY * dt;
+
+    const groundY = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y, 0.9);
+    if (player.pos.y <= groundY) {
+      player.pos.y = groundY;
+      player.velY = 0;
+      player.grounded = true;
+    } else if (player.pos.y > groundY + 0.12) {
+      player.grounded = false;
+    }
+  } else if (player.sitTarget) {
+    player.pos.copy(player.sitTarget.pos);
+    player.yaw = player.sitTarget.yaw;
+  }
+
+  if (player.petTimer > 0) {
+    player.petTimer = Math.max(0, player.petTimer - dt);
+  }
+
+  kaye.root.rotation.y = player.yaw;
+  kaye.updateAnimation(dt, {
+    speed: player.speed,
+    maxSpeed: 11.5,
+    grounded: player.grounded,
+    crouch: player.crouch,
+    lieDown: player.lieDown,
+    sit: player.sit,
+    pet: player.petTimer,
+    yaw: player.yaw,
+  });
+
+  // NPCs, Nature, Castle, Mountains & Environment
+  bobCat.update(dt, player.pos);
+  townsfolk.update(dt, player.pos);
+  nature.update(dt, clock.elapsedTime);
+  castle.update(dt, clock.elapsedTime);
+  mountains.update(dt, clock.elapsedTime);
+  camCtrl.update(dt, player.pos, cameraColliders, (x, z, y) => physics.getGroundY(x, z, y, 0.5));
+  env.update(dt, player.pos);
+
+  // HUD updates
+  hudTick += dt;
+  if (hudTick > 0.05) {
+    hudTick = 0;
+    const locInfo = getLocationInfo(player.pos.x, player.pos.z, player.pos.y);
+    const posture = player.sit
+      ? 'Seated'
+      : player.lieDown
+        ? 'Lying Down'
+        : player.crouch
+          ? 'Crouching'
+          : player.speed > 7.5
+            ? 'Running'
+            : player.speed > 0.5
+              ? 'Walking'
+              : 'Standing';
+    hud.update(player.pos, camCtrl.yaw, locInfo, posture, landmarks);
+
+    const nearest = getNearestInteractable();
+    hud.showInteract(nearest ? nearest.label : null);
+  }
+
+  composer.render();
+}
+
+animate();

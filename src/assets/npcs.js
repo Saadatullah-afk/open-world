@@ -1,0 +1,389 @@
+import * as THREE from 'three';
+import { getHeightAt } from '../world/terrain.js';
+
+export function createHumanNPCMesh({ tunicColor, skirtColor, hairColor, hatColor = null, isElf = false, hasApron = false }) {
+  const root = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: isElf ? '#f6d8be' : '#edc1a0', roughness: 0.62 });
+  const tunicMat = new THREE.MeshStandardMaterial({ color: tunicColor, roughness: 0.72 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: skirtColor, roughness: 0.78 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.5 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: '#452c1c', roughness: 0.65 });
+
+  const hips = new THREE.Group();
+  hips.position.y = 0.88;
+  root.add(hips);
+
+  const spine = new THREE.Group();
+  hips.add(spine);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.44, 12), tunicMat);
+  torso.position.y = 0.24;
+  torso.castShadow = true;
+  spine.add(torso);
+
+  if (hasApron) {
+    const apron = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.52, 0.04),
+      new THREE.MeshStandardMaterial({ color: '#f2ead8', roughness: 0.85 })
+    );
+    apron.position.set(0, 0.08, 0.16);
+    spine.add(apron);
+  }
+
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 0.5;
+  spine.add(headGroup);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 14), skinMat);
+  head.position.y = 0.16;
+  head.castShadow = true;
+  headGroup.add(head);
+
+  // Eyes
+  const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b242c', roughness: 0.2 });
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), eyeMat);
+    eye.position.set(s * 0.055, 0.17, 0.14);
+    headGroup.add(eye);
+
+    if (isElf) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.11, 5), skinMat);
+      ear.rotation.z = -s * 1.15;
+      ear.position.set(s * 0.17, 0.17, 0.0);
+      headGroup.add(ear);
+    }
+  }
+
+  // Hair
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.164, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
+  hair.position.y = 0.175;
+  hair.rotation.x = -0.15;
+  headGroup.add(hair);
+
+  // Optional Hat (which Elves can remove when greeted!)
+  let hatGroup = null;
+  if (hatColor) {
+    hatGroup = new THREE.Group();
+    hatGroup.position.set(0, 0.3, 0);
+    const hatMat = new THREE.MeshStandardMaterial({ color: hatColor, roughness: 0.72 });
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 14), hatMat);
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.28, 12), hatMat);
+    crown.position.y = 0.14;
+    hatGroup.add(brim, crown);
+    headGroup.add(hatGroup);
+  }
+
+  // Arms
+  const makeArm = (s) => {
+    const sh = new THREE.Group();
+    sh.position.set(s * 0.21, 0.42, 0);
+    spine.add(sh);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.42, 8), tunicMat);
+    arm.position.y = -0.21;
+    arm.castShadow = true;
+    sh.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
+    hand.position.y = -0.44;
+    sh.add(hand);
+    return sh;
+  };
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+
+  // Legs
+  const makeLeg = (s) => {
+    const hp = new THREE.Group();
+    hp.position.set(s * 0.09, 0, 0);
+    hips.add(hp);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 0.78, 8), pantsMat);
+    leg.position.y = -0.39;
+    leg.castShadow = true;
+    hp.add(leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.16), bootMat);
+    boot.position.set(0, -0.82, 0.03);
+    hp.add(boot);
+    return hp;
+  };
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
+
+  return { root, hips, spine, headGroup, hatGroup, armL, armR, legL, legR };
+}
+
+export function createBobCat(scene, housesMeta, interactables, landmarks) {
+  const root = new THREE.Group();
+  const furMat = new THREE.MeshStandardMaterial({ color: '#e59245', roughness: 0.78 });
+  const bellyMat = new THREE.MeshStandardMaterial({ color: '#fff3e2', roughness: 0.8 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: '#42d46e', emissive: '#1e6e36', emissiveIntensity: 0.4 });
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.34, 8, 12), furMat);
+  body.rotation.x = Math.PI / 2;
+  body.position.y = 0.28;
+  body.castShadow = true;
+  root.add(body);
+
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), bellyMat);
+  chest.position.set(0, 0.28, 0.18);
+  root.add(chest);
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.4, 0.25);
+  root.add(head);
+
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), furMat);
+  skull.castShadow = true;
+  head.add(skull);
+
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.1, 4), furMat);
+    ear.position.set(s * 0.07, 0.12, 0);
+    ear.rotation.z = -s * 0.25;
+    head.add(ear);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), eyeMat);
+    eye.position.set(s * 0.05, 0.02, 0.11);
+    head.add(eye);
+  }
+
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 0.32, -0.24);
+  root.add(tailPivot);
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.36, 8), furMat);
+  tail.rotation.x = -0.9;
+  tail.position.set(0, 0.12, -0.14);
+  tailPivot.add(tail);
+
+  const legs = [];
+  for (const lx of [-0.08, 0.08]) {
+    for (const lz of [-0.15, 0.15]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.22, 8), furMat);
+      leg.position.set(lx, 0.11, lz);
+      leg.castShadow = true;
+      root.add(leg);
+      legs.push(leg);
+    }
+  }
+
+  root.position.set(6, getHeightAt(6, 12), 12);
+  scene.add(root);
+  landmarks.push({ x: 6, z: 12, color: '#ff9d3b', size: 4 });
+
+  const bobItem = {
+    pos: root.position,
+    radius: 2.6,
+    label: 'Talk to Bob',
+    onInteract: (_player, hud) => {
+      state.restTimer = 3.5;
+      hud.openDialogue('Bob', 'Town Cat', 'Hello, darling!');
+    },
+  };
+  interactables.push(bobItem);
+
+  const state = {
+    target: new THREE.Vector3(16, 2, 16),
+    restTimer: 0,
+    phase: 0,
+  };
+
+  function pickNextSpot() {
+    if (housesMeta.length > 0 && Math.random() < 0.65) {
+      const h = housesMeta[Math.floor(Math.random() * housesMeta.length)];
+      state.target.copy(h.doorPos).add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3));
+    } else {
+      state.target.set((Math.random() - 0.5) * 60, 2, (Math.random() - 0.5) * 50);
+    }
+  }
+
+  function update(dt, playerPos = null) {
+    state.phase += dt;
+    tailPivot.rotation.y = Math.sin(state.phase * 3.5) * 0.45;
+
+    if (playerPos && root.position.distanceTo(playerPos) < 3.4) {
+      const dx = playerPos.x - root.position.x;
+      const dz = playerPos.z - root.position.z;
+      root.rotation.y = Math.atan2(dx, dz);
+      body.position.y = THREE.MathUtils.damp(body.position.y, 0.18, 8, dt);
+      head.position.y = THREE.MathUtils.damp(head.position.y, 0.30, 8, dt);
+      return;
+    }
+
+    if (state.restTimer > 0) {
+      state.restTimer -= dt;
+      body.position.y = THREE.MathUtils.damp(body.position.y, 0.16, 8, dt);
+      head.position.y = THREE.MathUtils.damp(head.position.y, 0.28, 8, dt);
+      return;
+    }
+
+    body.position.y = THREE.MathUtils.damp(body.position.y, 0.28, 8, dt);
+    head.position.y = THREE.MathUtils.damp(head.position.y, 0.4, 8, dt);
+
+    const dx = state.target.x - root.position.x;
+    const dz = state.target.z - root.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.8) {
+      state.restTimer = 4 + Math.random() * 5; // rest beside houses
+      pickNextSpot();
+    } else {
+      const speed = 2.1;
+      root.position.x += (dx / dist) * speed * dt;
+      root.position.z += (dz / dist) * speed * dt;
+      root.position.y = getHeightAt(root.position.x, root.position.z);
+      root.rotation.y = Math.atan2(dx, dz);
+      const sw = Math.sin(state.phase * 10) * 0.4;
+      legs[0].rotation.x = sw;
+      legs[1].rotation.x = -sw;
+      legs[2].rotation.x = -sw;
+      legs[3].rotation.x = sw;
+    }
+  }
+
+  return { update };
+}
+
+export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables) {
+  const npcs = [];
+  const names = [
+    ['Alden', 'Town Baker', 'Fresh honey loaves just came out of the oven!'],
+    ['Clara', 'Herbalist', 'The river mist keeps our town gardens blooming all year.'],
+    ['Bram', 'Blacksmith', 'Forged a new gate hinge for the Citadel yesterday.'],
+    ['Mirelle', 'Seamstress', 'What a lovely cloak you wear, KAYE!'],
+    ['Rowan', 'Bookbinder', 'Have you visited the Whispering Leaf Café across the bridge?'],
+    ['Talia', 'Florist', 'Watch out for Bob the cat—he loves napping by the doorways.'],
+    ['Garrick', 'Mason', 'Every stone in this square has stood for three centuries.'],
+    ['Elowen', 'Milkmaid', 'Up on the snowy peaks, they say a great white dragon slumbers.'],
+    ['Cedric', 'Watchman', 'All is peaceful in Oakhaven today.'],
+    ['Nora', 'Storyteller', 'Climb the Citadel tower staircase if you wish to see the whole realm!'],
+  ];
+
+  const palette = ['#8f3a3a', '#35668c', '#4b7a47', '#8c6932', '#6b4785'];
+
+  names.forEach(([name, role, line], i) => {
+    const rig = createHumanNPCMesh({
+      tunicColor: palette[i % palette.length],
+      skirtColor: '#2d3138',
+      hairColor: i % 2 === 0 ? '#4d301e' : '#b88946',
+      hatColor: i % 3 === 0 ? '#5c422c' : null,
+      hasApron: i % 4 === 0,
+    });
+
+    const home = housesMeta[i % housesMeta.length];
+    const startX = (Math.random() - 0.5) * 60;
+    const startZ = (Math.random() - 0.5) * 50;
+    rig.root.position.set(startX, getHeightAt(startX, startZ), startZ);
+    scene.add(rig.root);
+
+    const npc = {
+      rig,
+      name,
+      role,
+      line,
+      home,
+      target: new THREE.Vector3(startX, 2, startZ),
+      waitTimer: Math.random() * 4,
+      bowTimer: 0,
+      phase: Math.random() * 10,
+    };
+    npcs.push(npc);
+
+    interactables.push({
+      pos: rig.root.position,
+      radius: 2.8,
+      label: `Greet ${name}`,
+      onInteract: (player, hud) => {
+        npc.bowTimer = 2.2;
+        const dx = player.pos.x - rig.root.position.x;
+        const dz = player.pos.z - rig.root.position.z;
+        rig.root.rotation.y = Math.atan2(dx, dz);
+        hud.openDialogue(name, role, line);
+      },
+    });
+  });
+
+  // Small Pigeons perched on rooftops
+  const pigeons = [];
+  const pigeonBodyMat = new THREE.MeshStandardMaterial({ color: '#9aa4b0', roughness: 0.7 });
+  const pigeonWingMat = new THREE.MeshStandardMaterial({ color: '#6b7480', roughness: 0.75 });
+  for (let i = 0; i < Math.min(18, rooftopPerches.length); i++) {
+    const p = rooftopPerches[i];
+    const pg = new THREE.Group();
+    pg.position.copy(p);
+    pg.rotation.y = Math.random() * Math.PI * 2;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), pigeonBodyMat);
+    b.scale.set(0.8, 0.8, 1.3);
+    pg.add(b);
+    const hd = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), pigeonBodyMat);
+    hd.position.set(0, 0.09, 0.1);
+    pg.add(hd);
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.15), pigeonWingMat);
+    wingL.position.set(-0.08, 0.02, -0.02);
+    const wingR = wingL.clone();
+    wingR.position.x = 0.08;
+    pg.add(wingL, wingR);
+    scene.add(pg);
+    pigeons.push({ pg, hd, wingL, wingR, phase: Math.random() * 10 });
+  }
+
+  function update(dt, playerPos = null) {
+    const night = env.isNight();
+    for (const n of npcs) {
+      n.phase += dt;
+      if (n.bowTimer > 0) {
+        n.bowTimer -= dt;
+        n.rig.spine.rotation.x = THREE.MathUtils.damp(n.rig.spine.rotation.x, 0.55, 10, dt);
+        n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
+        n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
+        continue;
+      }
+      n.rig.spine.rotation.x = THREE.MathUtils.damp(n.rig.spine.rotation.x, 0, 10, dt);
+
+      if (playerPos && n.rig.root.position.distanceTo(playerPos) < 3.2) {
+        const dx = playerPos.x - n.rig.root.position.x;
+        const dz = playerPos.z - n.rig.root.position.z;
+        n.rig.root.rotation.y = Math.atan2(dx, dz);
+        n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
+        n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
+        continue;
+      }
+
+      if (night) {
+        n.target.copy(n.home.insidePos);
+      } else if (n.waitTimer > 0) {
+        n.waitTimer -= dt;
+        n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
+        n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
+        continue;
+      }
+
+      const dx = n.target.x - n.rig.root.position.x;
+      const dz = n.target.z - n.rig.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.7) {
+        if (!night) {
+          n.waitTimer = 3 + Math.random() * 5;
+          n.target.set((Math.random() - 0.5) * 76, 2, (Math.random() - 0.5) * 64);
+        }
+      } else {
+        const spd = 2.0;
+        n.rig.root.position.x += (dx / dist) * spd * dt;
+        n.rig.root.position.z += (dz / dist) * spd * dt;
+        n.rig.root.position.y = getHeightAt(n.rig.root.position.x, n.rig.root.position.z);
+        n.rig.root.rotation.y = Math.atan2(dx, dz);
+        const sw = Math.sin(n.phase * 6.5) * 0.45;
+        n.rig.legL.rotation.x = sw;
+        n.rig.legR.rotation.x = -sw;
+        n.rig.armL.rotation.x = -sw * 0.6;
+        n.rig.armR.rotation.x = sw * 0.6;
+      }
+    }
+
+    for (const p of pigeons) {
+      p.phase += dt;
+      p.hd.position.z = 0.1 + Math.max(0, Math.sin(p.phase * 4)) * 0.03;
+      const flutter = Math.sin(p.phase * 18) * 0.25 * (Math.sin(p.phase * 0.9) > 0.85 ? 1 : 0);
+      p.wingL.rotation.z = flutter;
+      p.wingR.rotation.z = -flutter;
+    }
+  }
+
+  return { update, createHumanNPCMesh };
+}
