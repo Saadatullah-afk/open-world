@@ -17,8 +17,17 @@ export class HudSystem {
       </div>
 
       <div class="top-right-controls">
+        <button class="hud-pill-btn" id="btn-quests">Quests (J)</button>
         <button class="hud-pill-btn" id="btn-map">Map (Tab)</button>
         <button class="hud-pill-btn" id="btn-controls">Controls</button>
+      </div>
+
+      <div class="quest-tracker" id="quest-tracker">
+        <div class="qt-title">
+          <span>Active Quest</span>
+          <span id="hud-gold">0g</span>
+        </div>
+        <div class="qt-body" id="qt-body">Talk to Bob the cat in Oakhaven Square</div>
       </div>
 
       <div class="bottom-left-hud">
@@ -80,6 +89,14 @@ export class HudSystem {
         </div>
       </div>
 
+      <div class="controls-modal" id="quests-modal">
+        <div class="controls-card">
+          <h3>Quest Journal & Keepsakes</h3>
+          <div id="quests-list" style="font-size:13px; line-height:1.55; margin-bottom:14px; max-height:320px; overflow-y:auto;"></div>
+          <button class="dialogue-btn" id="btn-close-quests">Close (J)</button>
+        </div>
+      </div>
+
       <div class="controls-modal" id="controls-modal">
         <div class="controls-card">
           <h3>Controls</h3>
@@ -92,6 +109,7 @@ export class HudSystem {
             <strong>C</strong><span>Toggle Crouch</span>
             <strong>X</strong><span>Toggle Lie Down</span>
             <strong>E</strong><span>Interact / Talk / Sit / Pet</span>
+            <strong>J</strong><span>Quest Journal & Keepsakes</span>
             <strong>Tab</strong><span>Open / Close World Map</span>
           </div>
           <button class="dialogue-btn" id="btn-close-controls">Got it</button>
@@ -126,6 +144,10 @@ export class HudSystem {
     this.dlgText = document.getElementById('dlg-text');
     this.worldMapOverlay = document.getElementById('world-map-overlay');
     this.controlsModal = document.getElementById('controls-modal');
+    this.questsModal = document.getElementById('quests-modal');
+    this.questsList = document.getElementById('quests-list');
+    this.hudGold = document.getElementById('hud-gold');
+    this.qtBody = document.getElementById('qt-body');
     this.startOverlay = document.getElementById('start-overlay');
 
     this.minimapCtx = document.getElementById('minimap-canvas').getContext('2d');
@@ -170,6 +192,14 @@ export class HudSystem {
       e.stopPropagation();
       this.toggleMap(false);
     };
+    document.getElementById('btn-quests').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleQuests();
+    };
+    document.getElementById('btn-close-quests').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleQuests(false);
+    };
     document.getElementById('btn-controls').onclick = (e) => {
       e.stopPropagation();
       this.controlsModal.classList.toggle('visible');
@@ -189,6 +219,40 @@ export class HudSystem {
       this.startOverlay.classList.add('hidden');
       cb();
     };
+  }
+
+  toggleQuests(force) {
+    const open = force !== undefined ? force : !this.questsModal.classList.contains('visible');
+    this.questsModal.classList.toggle('visible', open);
+    if (open && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }
+
+  updateQuestUI(saveState, activeObjective) {
+    if (this.hudGold) this.hudGold.textContent = `${saveState.gold}g`;
+    if (this.qtBody) this.qtBody.textContent = activeObjective;
+    if (this.questsList) {
+      const completed = saveState.quests.completed || [];
+      const keepsakes = saveState.inventory.keepsakes || [];
+      this.questsList.innerHTML = `
+        <div style="margin-bottom:10px;">
+          <strong style="color:var(--gold);">Current Objective:</strong><br/>
+          ${activeObjective}
+        </div>
+        <div style="margin-bottom:10px;">
+          <strong style="color:var(--gold);">Gold:</strong> ${saveState.gold}g
+        </div>
+        <div style="margin-bottom:10px;">
+          <strong style="color:var(--gold);">Completed Quests (${completed.length}):</strong><br/>
+          ${completed.length ? completed.map((q) => `✓ ${q}`).join('<br/>') : '<span style="color:var(--text-muted)">None yet</span>'}
+        </div>
+        <div>
+          <strong style="color:var(--gold);">Keepsakes & Rewards (${keepsakes.length}):</strong><br/>
+          ${keepsakes.length ? keepsakes.map((k) => `★ ${k}`).join('<br/>') : '<span style="color:var(--text-muted)">None yet</span>'}
+        </div>
+      `;
+    }
   }
 
   toggleMap(force) {

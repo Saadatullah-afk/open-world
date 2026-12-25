@@ -110,7 +110,91 @@ export function createHumanNPCMesh({ tunicColor, skirtColor, hairColor, hatColor
   return { root, hips, spine, headGroup, hatGroup, armL, armR, legL, legR };
 }
 
-export function createBobCat(scene, housesMeta, interactables, landmarks) {
+import { persistSaveState } from '../world/saveState.js';
+
+const BOB_QUESTS = [
+  {
+    id: 'bob_compass',
+    title: "Bob's Shiny Compass",
+    itemName: "Mayor's Brass Compass",
+    rewardName: "Bob's Lucky Bell",
+    gold: 50,
+    x: 20,
+    z: -11,
+  },
+  {
+    id: 'bob_whisk',
+    title: 'The Lost Silver Whisk',
+    itemName: "Baker's Silver Whisk",
+    rewardName: 'Golden Whisk Charm',
+    gold: 65,
+    x: -22,
+    z: 24,
+  },
+  {
+    id: 'bob_quill',
+    title: 'Starlight Quill Hunt',
+    itemName: "Scribe's Starlight Quill",
+    rewardName: 'Starlight Feather',
+    gold: 80,
+    x: 50,
+    z: -10,
+  },
+];
+
+function createLostItemMesh(index) {
+  const g = new THREE.Group();
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#f2c95c', roughness: 0.25, metalness: 0.85, emissive: '#a87c18', emissiveIntensity: 0.35 });
+  const silverMat = new THREE.MeshStandardMaterial({ color: '#dde6f0', roughness: 0.2, metalness: 0.9 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4426', roughness: 0.7 });
+
+  if (index === 0) {
+    // Brass Compass: ring, dial, needle
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 10, 20), goldMat);
+    ring.rotation.x = Math.PI / 2;
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.05, 16), new THREE.MeshStandardMaterial({ color: '#f8f2df', roughness: 0.3 }));
+    const needle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.28), new THREE.MeshStandardMaterial({ color: '#c43232' }));
+    needle.position.y = 0.04;
+    g.add(ring, dial, needle);
+  } else if (index === 1) {
+    // Silver Whisk: turned handle + looped tines
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 0.28, 10), woodMat);
+    g.add(handle);
+    for (let i = 0; i < 4; i++) {
+      const tine = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 6, 14), silverMat);
+      tine.position.y = 0.22;
+      tine.rotation.y = (i * Math.PI) / 4;
+      g.add(tine);
+    }
+  } else {
+    // Starlight Quill: inkwell + sculpted feather vane + gold nib
+    const inkwell = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.16, 10), new THREE.MeshStandardMaterial({ color: '#27395c', roughness: 0.25 }));
+    const nib = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6), goldMat);
+    nib.position.set(0.04, 0.16, 0);
+    nib.rotation.z = -0.3;
+    const vane = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.36, 0.11), new THREE.MeshStandardMaterial({ color: '#eef7ff', emissive: '#66b2ff', emissiveIntensity: 0.35 }));
+    vane.position.set(0.12, 0.36, 0);
+    vane.rotation.z = -0.35;
+    g.add(inkwell, nib, vane);
+  }
+
+  // Golden aura ring & soft point light
+  const aura = new THREE.Mesh(
+    new THREE.RingGeometry(0.32, 0.4, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffd966', side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+  );
+  aura.rotation.x = -Math.PI / 2;
+  aura.position.y = -0.18;
+  g.add(aura);
+
+  const glow = new THREE.PointLight('#ffd25c', 1.2, 6, 1.8);
+  glow.position.y = 0.2;
+  g.add(glow);
+
+  return g;
+}
+
+export function createBobCat(scene, housesMeta, interactables, landmarks, saveState, onQuestChange) {
   const root = new THREE.Group();
   const furMat = new THREE.MeshStandardMaterial({ color: '#e59245', roughness: 0.78 });
   const bellyMat = new THREE.MeshStandardMaterial({ color: '#fff3e2', roughness: 0.8 });
@@ -168,13 +252,95 @@ export function createBobCat(scene, housesMeta, interactables, landmarks) {
   scene.add(root);
   landmarks.push({ x: 6, z: 12, color: '#ff9d3b', size: 4 });
 
+  // Build the 3 lost-item props in town (visible only when that quest is active & not yet picked up)
+  const lostItems = BOB_QUESTS.map((q, idx) => {
+    const mesh = createLostItemMesh(idx);
+    const iy = getHeightAt(q.x, q.z) + 0.45;
+    mesh.position.set(q.x, iy, q.z);
+    mesh.visible = false;
+    scene.add(mesh);
+
+    const itemInteract = {
+      pos: mesh.position,
+      radius: 2.6,
+      label: `Pick up ${q.itemName}`,
+      active: false,
+      onInteract: (_player, hud) => {
+        if (!itemInteract.active) return;
+        saveState.quests.bobFoundItem = true;
+        mesh.visible = false;
+        itemInteract.active = false;
+        persistSaveState(saveState);
+        if (onQuestChange) onQuestChange();
+        hud.openDialogue('Item Found', q.itemName, `You picked up the ${q.itemName}! Bring it back to Bob.`);
+      },
+    };
+    interactables.push(itemInteract);
+    return { q, mesh, itemInteract, baseY: iy };
+  });
+
+  function syncQuestMeshes() {
+    const stage = saveState.quests.bobStage;
+    const active = saveState.quests.bobActive && !saveState.quests.bobFoundItem;
+    lostItems.forEach((li, idx) => {
+      const show = active && idx === stage;
+      li.mesh.visible = show;
+      li.itemInteract.active = show;
+    });
+  }
+  syncQuestMeshes();
+
   const bobItem = {
     pos: root.position,
-    radius: 2.6,
+    radius: 2.8,
     label: 'Talk to Bob',
     onInteract: (_player, hud) => {
-      state.restTimer = 3.5;
-      hud.openDialogue('Bob', 'Town Cat', 'Hello, darling!');
+      state.restTimer = 2.5;
+      const stage = saveState.quests.bobStage;
+      if (stage >= BOB_QUESTS.length) {
+        hud.openDialogue('Bob', 'Town Cat', 'Hello, darling! You found every single lost treasure in Oakhaven!');
+        return;
+      }
+
+      const q = BOB_QUESTS[stage];
+      if (!saveState.quests.bobActive) {
+        saveState.quests.bobActive = true;
+        saveState.quests.bobFoundItem = false;
+        persistSaveState(saveState);
+        syncQuestMeshes();
+        if (onQuestChange) onQuestChange();
+        hud.openDialogue(
+          'Bob',
+          `Town Cat · Quest: ${q.title}`,
+          `Hello, darling! I spotted the ${q.itemName} lost in town—follow me, I will lead you right to it!`
+        );
+      } else if (!saveState.quests.bobFoundItem) {
+        hud.openDialogue(
+          'Bob',
+          `Town Cat · ${q.title}`,
+          `Hello, darling! Follow me to the ${q.itemName}—it is glinting nearby!`
+        );
+      } else {
+        // Complete quest & reward KAYE!
+        saveState.gold += q.gold;
+        if (!saveState.quests.completed.includes(q.title)) {
+          saveState.quests.completed.push(q.title);
+        }
+        if (!saveState.inventory.keepsakes.includes(q.rewardName)) {
+          saveState.inventory.keepsakes.push(q.rewardName);
+        }
+        saveState.quests.bobStage += 1;
+        saveState.quests.bobActive = false;
+        saveState.quests.bobFoundItem = false;
+        persistSaveState(saveState);
+        syncQuestMeshes();
+        if (onQuestChange) onQuestChange();
+        hud.openDialogue(
+          'Bob',
+          'Quest Complete!',
+          `Hello, darling! You found the ${q.itemName}! Here is ${q.gold} Gold and a keepsake: ${q.rewardName}.`
+        );
+      }
     },
   };
   interactables.push(bobItem);
@@ -197,6 +363,57 @@ export function createBobCat(scene, housesMeta, interactables, landmarks) {
   function update(dt, playerPos = null) {
     state.phase += dt;
     tailPivot.rotation.y = Math.sin(state.phase * 3.5) * 0.45;
+
+    // Spin & bob active lost items
+    for (const li of lostItems) {
+      if (li.mesh.visible) {
+        li.mesh.rotation.y += dt * 1.8;
+        li.mesh.position.y = li.baseY + Math.sin(state.phase * 3.0) * 0.12;
+      }
+    }
+
+    // Guiding mode: Bob leads KAYE to the active lost item, waiting if she falls behind!
+    const stage = saveState.quests.bobStage;
+    if (saveState.quests.bobActive && !saveState.quests.bobFoundItem && stage < BOB_QUESTS.length) {
+      const q = BOB_QUESTS[stage];
+      const itemDist = Math.hypot(q.x - root.position.x, q.z - root.position.z);
+      const playerDist = playerPos ? root.position.distanceTo(playerPos) : 0;
+
+      if (itemDist < 2.4) {
+        // Arrived beside lost item — sit and look toward KAYE
+        body.position.y = THREE.MathUtils.damp(body.position.y, 0.18, 8, dt);
+        head.position.y = THREE.MathUtils.damp(head.position.y, 0.30, 8, dt);
+        if (playerPos) {
+          root.rotation.y = Math.atan2(playerPos.x - root.position.x, playerPos.z - root.position.z);
+        }
+        return;
+      }
+
+      if (playerDist > 9.5) {
+        // Wait for KAYE and look back at her
+        body.position.y = THREE.MathUtils.damp(body.position.y, 0.22, 8, dt);
+        head.position.y = THREE.MathUtils.damp(head.position.y, 0.36, 8, dt);
+        root.rotation.y = Math.atan2(playerPos.x - root.position.x, playerPos.z - root.position.z);
+        return;
+      }
+
+      // Trot toward lost item
+      body.position.y = THREE.MathUtils.damp(body.position.y, 0.28, 8, dt);
+      head.position.y = THREE.MathUtils.damp(head.position.y, 0.4, 8, dt);
+      const dx = q.x - root.position.x;
+      const dz = q.z - root.position.z;
+      const speed = 3.6;
+      root.position.x += (dx / itemDist) * speed * dt;
+      root.position.z += (dz / itemDist) * speed * dt;
+      root.position.y = getHeightAt(root.position.x, root.position.z);
+      root.rotation.y = Math.atan2(dx, dz);
+      const sw = Math.sin(state.phase * 12) * 0.45;
+      legs[0].rotation.x = sw;
+      legs[1].rotation.x = -sw;
+      legs[2].rotation.x = -sw;
+      legs[3].rotation.x = sw;
+      return;
+    }
 
     if (playerPos && root.position.distanceTo(playerPos) < 3.4) {
       const dx = playerPos.x - root.position.x;

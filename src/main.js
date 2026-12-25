@@ -9,6 +9,7 @@ import { createTerrain, getHeightAt, getLocationInfo } from './world/terrain.js'
 import { PhysicsWorld } from './world/physics.js';
 import { ThirdPersonCamera } from './world/camera.js';
 import { EnvironmentSystem } from './world/environment.js';
+import { loadSaveState } from './world/saveState.js';
 import { createKayeCharacter } from './assets/characterKay.js';
 import { createMedievalTown } from './assets/town.js';
 import { createBobCat, createTownspeopleAndPigeons } from './assets/npcs.js';
@@ -47,6 +48,20 @@ const physics = new PhysicsWorld();
 const env = new EnvironmentSystem(scene);
 const camCtrl = new ThirdPersonCamera(camera, renderer.domElement);
 const hud = new HudSystem(root, env);
+const saveState = loadSaveState();
+
+function refreshQuestUI() {
+  const names = ["Mayor's Brass Compass", "Baker's Silver Whisk", "Scribe's Starlight Quill"];
+  const s = saveState.quests.bobStage;
+  let obj = 'All of Bob’s town quests complete!';
+  if (s < names.length) {
+    if (!saveState.quests.bobActive) obj = 'Talk to Bob the cat in Oakhaven Square (E)';
+    else if (!saveState.quests.bobFoundItem) obj = `Follow Bob & pick up: ${names[s]} (E)`;
+    else obj = `Return ${names[s]} to Bob (E)`;
+  }
+  hud.updateQuestUI(saveState, obj);
+}
+refreshQuestUI();
 
 // Terrain
 const terrain = createTerrain(texLib);
@@ -60,7 +75,7 @@ const interactables = [];
 // Stage 2: Oakhaven Medieval Town (30 varied enterable furnished houses, Bob, townspeople, pigeons)
 const town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables);
 cameraColliders.push(town.townGroup);
-const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks);
+const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks, saveState, refreshQuestUI);
 const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables);
 
 // Stage 3: Reflective River, Arched Bridge, Dense Elven Forest & Whispering Leaf Pub/Café
@@ -118,6 +133,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (code === 'KeyJ') {
+    hud.toggleQuests();
+    return;
+  }
   if (code === 'KeyC') {
     player.crouch = !player.crouch;
     if (player.crouch) player.lieDown = false;
@@ -170,6 +189,7 @@ function getNearestInteractable() {
   let best = null;
   let bestDist = Infinity;
   for (const item of interactables) {
+    if (item.active === false) continue;
     const d = player.pos.distanceTo(item.pos);
     const maxR = item.radius || 3.2;
     if (d < maxR && d < bestDist) {
