@@ -135,6 +135,50 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   physics.addBox(bxStart, 0, 3.35, bxEnd, 8, 4.1);
   landmarks.push({ x: 148, z: 0, color: '#a8b5c4', size: 6 });
 
+  // Fishing Spot on Silverbrook Bridge (rod + bucket + bobber)
+  const fishSpotY = bridgeDeckY(148);
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.36, 10), woodMat);
+  bucket.position.set(148, fishSpotY + 0.18, -2.85);
+  bucket.castShadow = true;
+  bridgeGroup.add(bucket);
+
+  const rodGroup = new THREE.Group();
+  const rodShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 2.8, 8), woodMat);
+  rodShaft.rotation.x = -0.95;
+  rodShaft.position.set(0, 0.9, -1.1);
+  const bobber = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 10, 10),
+    new THREE.MeshStandardMaterial({ color: '#ff4b4b', emissive: '#a81c1c', emissiveIntensity: 0.4 })
+  );
+  bobber.position.set(0, -fishSpotY + WATER_LEVEL + 0.12, -3.6);
+  rodGroup.add(rodShaft, bobber);
+  rodGroup.position.set(148, fishSpotY + 0.8, -2.6);
+  rodGroup.visible = false;
+  bridgeGroup.add(rodGroup);
+
+  let fishingTimer = 0;
+  interactables.push({
+    pos: new THREE.Vector3(148, fishSpotY, -2.6),
+    radius: 3.6,
+    label: 'Fish from Bridge (E / F)',
+    onInteract: (player, hud) => {
+      if (fishingTimer > 0) return;
+      fishingTimer = 1.4;
+      rodGroup.visible = true;
+      player.petTimer = 1.4;
+      const catches = ['Silverbrook Trout', 'Golden River Carp', 'Starlight Salmon'];
+      const caught = catches[Math.floor(Math.random() * catches.length)];
+      setTimeout(() => {
+        rodGroup.visible = false;
+        saveState.inventory.fish += 1;
+        saveState.gold += 10;
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        hud.openDialogue('Fishing', 'Silverbrook Bridge', `You reeled in a fresh ${caught}! (Fish: ${saveState.inventory.fish}, +10g)`);
+      }, 1200);
+    },
+  });
+
   // Dirt/cobble path from town road (x=100) to bridge (124) and into forest (245)
   const eastRoad1 = new THREE.Mesh(new THREE.BoxGeometry(28, 0.1, 7), stoneMat);
   eastRoad1.position.set(112, 2.02, 0);
@@ -242,6 +286,49 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     group.add(ray);
     sunRays.push(ray);
   }
+
+  // Gatherable Forest Herbs (10 glowing herb clusters in Silverleaf Woods)
+  const herbCoords = [
+    [198, -14], [212, 24], [228, -42], [255, -18], [268, 42],
+    [234, 46], [286, -12], [292, 28], [206, -54], [262, -62],
+  ];
+  const herbLeafMat = new THREE.MeshStandardMaterial({ color: '#45a858', roughness: 0.7 });
+  const herbFlowerMat = new THREE.MeshStandardMaterial({ color: '#9cf7d8', emissive: '#3cf0b8', emissiveIntensity: 0.7 });
+  const herbNodes = herbCoords.map(([hx, hz]) => {
+    const hy = getHeightAt(hx, hz);
+    const hg = new THREE.Group();
+    hg.position.set(hx, hy, hz);
+    for (let k = 0; k < 5; k++) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.45, 5), herbLeafMat);
+      leaf.position.set(Math.cos(k * 1.25) * 0.16, 0.18, Math.sin(k * 1.25) * 0.16);
+      leaf.rotation.z = Math.cos(k * 1.25) * 0.45;
+      hg.add(leaf);
+    }
+    const bud = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), herbFlowerMat);
+    bud.position.y = 0.42;
+    hg.add(bud);
+    group.add(hg);
+
+    const hItem = {
+      pos: hg.position,
+      radius: 2.6,
+      label: 'Gather Forest Herb',
+      active: true,
+      respawn: 0,
+      onInteract: (_player, hud) => {
+        if (!hItem.active) return;
+        hItem.active = false;
+        hItem.respawn = 20;
+        hg.visible = false;
+        saveState.inventory.herbs += 1;
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        hud.openDialogue('Herbalism', 'Silverleaf Woods', `You gathered a fragrant Moonleaf Herb! (Herbs: ${saveState.inventory.herbs})`);
+      },
+    };
+    interactables.push(hItem);
+    return { hg, hItem };
+  });
 
   // Instanced Forest Ferns & Glowing Mushrooms
   const fernGeo = new THREE.ConeGeometry(0.65, 0.75, 5);
@@ -492,6 +579,56 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   cafeLight.position.set(0, 3.5, 0);
   cafe.add(cafeLight);
 
+  // Cooking Cauldron at The Whispering Leaf Café
+  const cauldron = new THREE.Group();
+  cauldron.position.set(cafeX - 6.2, cafeY + 0.3, cafeZ - 2.5);
+  const potMat = new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.45, metalness: 0.7 });
+  const pot = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10, 0, Math.PI * 2, Math.PI * 0.25, Math.PI * 0.75), potMat);
+  pot.position.y = 0.55;
+  const soup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.42, 0.08, 12),
+    new THREE.MeshStandardMaterial({ color: '#f5b342', emissive: '#a85a12', emissiveIntensity: 0.6 })
+  );
+  soup.position.y = 0.62;
+  cauldron.add(pot, soup);
+  group.add(cauldron);
+
+  interactables.push({
+    pos: cauldron.position,
+    radius: 2.8,
+    label: 'Cook Fish & Herbs',
+    onInteract: (_player, hud) => {
+      const fish = saveState.inventory.fish || 0;
+      const herbs = saveState.inventory.herbs || 0;
+      if (fish > 0 && herbs > 0) {
+        saveState.inventory.fish -= 1;
+        saveState.inventory.herbs -= 1;
+        const dish = 'Herb-Roasted River Trout';
+        saveState.inventory.dishes.push(dish);
+        saveState.gold += 35;
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        hud.openDialogue('Cooking Complete!', 'Elven Hearth', `You cooked ${dish}! (+35g, Dishes: ${saveState.inventory.dishes.length})`);
+      } else if (fish > 0) {
+        saveState.inventory.fish -= 1;
+        saveState.inventory.dishes.push('Grilled River Fish');
+        saveState.gold += 20;
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        hud.openDialogue('Cooking Complete!', 'Elven Hearth', 'You cooked Grilled River Fish! (+20g)');
+      } else if (herbs > 0) {
+        saveState.inventory.herbs -= 1;
+        saveState.inventory.dishes.push('Warm Moonleaf Broth');
+        saveState.gold += 15;
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        hud.openDialogue('Cooking Complete!', 'Elven Hearth', 'You brewed Warm Moonleaf Broth! (+15g)');
+      } else {
+        hud.openDialogue('Cooking Cauldron', 'Elven Hearth', 'Catch fish from Silverbrook Bridge or gather herbs in Silverleaf Woods to cook a meal!');
+      }
+    },
+  });
+
   group.add(cafe);
   landmarks.push({ x: cafeX, z: cafeZ, color: '#5ce09e', size: 6 });
 
@@ -671,6 +808,21 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     // Scroll water normal ripples
     texLib.waterNormal.offset.y = (time * 0.045) % 1;
     texLib.waterNormal.offset.x = Math.sin(time * 0.3) * 0.02;
+
+    if (fishingTimer > 0) {
+      fishingTimer = Math.max(0, fishingTimer - dt);
+      bobber.position.y = -fishSpotY + WATER_LEVEL + 0.12 + Math.sin(time * 14) * 0.08;
+    }
+
+    for (const hn of herbNodes) {
+      if (!hn.hItem.active && hn.hItem.respawn > 0) {
+        hn.hItem.respawn -= dt;
+        if (hn.hItem.respawn <= 0) {
+          hn.hItem.active = true;
+          hn.hg.visible = true;
+        }
+      }
+    }
 
     // Forest fireflies at dusk & night
     const showFireflies = env.isNight() || env.timeOfDay >= 17.5 || env.timeOfDay <= 6.5;

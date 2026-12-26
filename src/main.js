@@ -138,6 +138,13 @@ window.addEventListener('keydown', (e) => {
     hud.toggleQuests();
     return;
   }
+  if (code === 'KeyF') {
+    const nearest = getNearestInteractable();
+    if (nearest && nearest.label.includes('Fish')) {
+      nearest.onInteract(player, hud);
+    }
+    return;
+  }
   if (code === 'KeyC') {
     player.crouch = !player.crouch;
     if (player.crouch) player.lieDown = false;

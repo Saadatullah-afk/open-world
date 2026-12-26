@@ -239,6 +239,7 @@ export class HudSystem {
     if (this.questsList) {
       const completed = saveState.quests.completed || [];
       const keepsakes = saveState.inventory.keepsakes || [];
+      const dishes = saveState.inventory.dishes || [];
       const rumors = saveState.quests.rumors || [];
       const friends = Object.entries(saveState.friendship || {});
       const activeRumors = [];
@@ -255,7 +256,7 @@ export class HudSystem {
           ${activeRumors.length ? '<br/>' + activeRumors.map((r) => `• ${r}`).join('<br/>') : ''}
         </div>
         <div style="margin-bottom:10px;">
-          <strong style="color:var(--gold);">Gold:</strong> ${saveState.gold}g
+          <strong style="color:var(--gold);">Gold & Gathering:</strong> ${saveState.gold}g · Fish: ${saveState.inventory.fish || 0} · Herbs: ${saveState.inventory.herbs || 0} · Dishes: ${dishes.length}
         </div>
         <div style="margin-bottom:10px;">
           <strong style="color:var(--gold);">Friendships (${friends.length}):</strong><br/>
