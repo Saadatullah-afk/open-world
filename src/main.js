@@ -311,7 +311,8 @@ function animate() {
     yaw: player.yaw,
   });
 
-  // NPCs, Nature, Castle, Mountains & Environment
+  // NPCs, Town, Nature, Castle, Mountains & Environment
+  town.update(dt);
   bobCat.update(dt, player.pos);
   townsfolk.update(dt, player.pos);
   nature.update(dt, clock.elapsedTime);

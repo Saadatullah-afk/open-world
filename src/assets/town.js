@@ -208,6 +208,9 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
 
   const housesMeta = [];
   const rooftopPerches = [];
+  const shopDoors = [];
+  const signOpenMat = new THREE.MeshStandardMaterial({ color: '#45b864', emissive: '#1e6e36', emissiveIntensity: 0.45 });
+  const signClosedMat = new THREE.MeshStandardMaterial({ color: '#a83636', emissive: '#591616', emissiveIntensity: 0.45 });
 
   houseConfigs.forEach((cfg, idx) => {
     const hy = getHeightAt(cfg.x, cfg.z);
@@ -295,6 +298,17 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     openDoor.position.set(-doorW / 2 + 0.15, 0.24 + doorH / 2, d / 2 - 0.7);
     openDoor.rotation.y = Math.PI * 0.42;
     hg.add(openDoor);
+
+    // Shop Hanging Sign & Night Closing
+    const isShop = /Shop|Apothecary|Baker|Bookshop|Manor|Maker|Glassblower|Cellar|Tailor|Clockmaker/i.test(cfg.name);
+    if (isShop) {
+      const signArm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.75), darkTimberMat);
+      signArm.position.set(doorW / 2 + 0.65, 0.24 + doorH + 0.2, d / 2 + 0.35);
+      const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.08), signOpenMat);
+      signBoard.position.set(doorW / 2 + 0.65, 0.24 + doorH - 0.15, d / 2 + 0.55);
+      hg.add(signArm, signBoard);
+      shopDoors.push({ openDoor, signBoard, doorZ: d / 2 - wallT / 2 });
+    }
 
     // Optional 2nd Story Exterior Massing
     const totalWallTop = 0.24 + h + (floors === 2 ? 2.4 : 0);
@@ -427,5 +441,19 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
   });
 
   scene.add(townGroup);
-  return { townGroup, housesMeta, rooftopPerches };
+
+  function update(dt) {
+    const closed = env.isNight();
+    for (const sd of shopDoors) {
+      const targetRot = closed ? 0 : Math.PI * 0.42;
+      const targetZ = closed ? sd.doorZ : sd.doorZ - 0.55;
+      const targetX = closed ? 0 : -0.65;
+      sd.openDoor.rotation.y = THREE.MathUtils.damp(sd.openDoor.rotation.y, targetRot, 8, dt);
+      sd.openDoor.position.z = THREE.MathUtils.damp(sd.openDoor.position.z, targetZ, 8, dt);
+      sd.openDoor.position.x = THREE.MathUtils.damp(sd.openDoor.position.x, targetX, 8, dt);
+      sd.signBoard.material = closed ? signClosedMat : signOpenMat;
+    }
+  }
+
+  return { townGroup, housesMeta, rooftopPerches, update };
 }

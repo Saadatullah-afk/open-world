@@ -639,12 +639,55 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     return elf;
   });
 
+  // Fireflies in Silverleaf Elven Woods (glowing at dusk/night)
+  const ffCount = 160;
+  const ffGeo = new THREE.BufferGeometry();
+  const ffPos = new Float32Array(ffCount * 3);
+  const ffBase = [];
+  for (let i = 0; i < ffCount; i++) {
+    const fx = 185 + r() * 165;
+    const fz = (r() - 0.5) * 250;
+    const fy = getHeightAt(fx, fz) + 1.2 + r() * 2.8;
+    ffPos[i * 3] = fx;
+    ffPos[i * 3 + 1] = fy;
+    ffPos[i * 3 + 2] = fz;
+    ffBase.push({ x: fx, y: fy, z: fz, p: r() * Math.PI * 2 });
+  }
+  ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+  const ffMat = new THREE.PointsMaterial({
+    color: '#d8ff7a',
+    size: 0.42,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const fireflies = new THREE.Points(ffGeo, ffMat);
+  group.add(fireflies);
+
   scene.add(group);
 
   function update(dt, time) {
     // Scroll water normal ripples
     texLib.waterNormal.offset.y = (time * 0.045) % 1;
     texLib.waterNormal.offset.x = Math.sin(time * 0.3) * 0.02;
+
+    // Forest fireflies at dusk & night
+    const showFireflies = env.isNight() || env.timeOfDay >= 17.5 || env.timeOfDay <= 6.5;
+    ffMat.opacity = THREE.MathUtils.damp(ffMat.opacity, showFireflies ? 0.92 : 0.0, 3, dt);
+    if (ffMat.opacity > 0.02) {
+      const fpos = fireflies.geometry.attributes.position;
+      for (let i = 0; i < ffCount; i++) {
+        const b = ffBase[i];
+        fpos.setXYZ(
+          i,
+          b.x + Math.sin(time * 1.1 + b.p) * 1.4,
+          b.y + Math.sin(time * 1.9 + b.p * 2) * 0.55,
+          b.z + Math.cos(time * 1.0 + b.p) * 1.4
+        );
+      }
+      fpos.needsUpdate = true;
+    }
 
     for (const rm of rumorMeshes) {
       if (rm.rg.visible) {

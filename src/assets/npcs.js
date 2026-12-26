@@ -596,7 +596,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
   }
 
   function update(dt, playerPos = null) {
-    const night = env.isNight();
+    const goIndoors = env.isNight() || env.weather === 'rainy';
     for (const n of npcs) {
       n.phase += dt;
       if (n.bowTimer > 0) {
@@ -617,7 +617,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         continue;
       }
 
-      if (night) {
+      if (goIndoors) {
         n.target.copy(n.home.insidePos);
       } else if (n.waitTimer > 0) {
         n.waitTimer -= dt;
@@ -630,7 +630,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       const dz = n.target.z - n.rig.root.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist < 0.7) {
-        if (!night) {
+        if (!goIndoors) {
           n.waitTimer = 3 + Math.random() * 5;
           n.target.set((Math.random() - 0.5) * 76, 2, (Math.random() - 0.5) * 64);
         } else {
@@ -640,7 +640,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
           n.rig.armR.rotation.x = THREE.MathUtils.damp(n.rig.armR.rotation.x, 0, 10, dt);
         }
       } else {
-        const spd = 2.0;
+        const spd = goIndoors ? 3.2 : 2.0;
         n.rig.root.position.x += (dx / dist) * spd * dt;
         n.rig.root.position.z += (dz / dist) * spd * dt;
         n.rig.root.position.y = getHeightAt(n.rig.root.position.x, n.rig.root.position.z);
