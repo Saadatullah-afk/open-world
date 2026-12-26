@@ -239,11 +239,20 @@ export class HudSystem {
     if (this.questsList) {
       const completed = saveState.quests.completed || [];
       const keepsakes = saveState.inventory.keepsakes || [];
+      const rumors = saveState.quests.rumors || [];
       const friends = Object.entries(saveState.friendship || {});
+      const activeRumors = [];
+      if (rumors.includes('rumor_moonpetal') && !completed.includes('Rumor: The Moonpetal Bloom')) {
+        activeRumors.push('Rumor: Find Moonpetal Bloom in Silverleaf Woods (E)');
+      }
+      if (rumors.includes('rumor_goblet') && !completed.includes('Rumor: Sunken Silver Goblet')) {
+        activeRumors.push('Rumor: Find Sunken Silver Goblet south of bridge (E)');
+      }
       this.questsList.innerHTML = `
         <div style="margin-bottom:10px;">
           <strong style="color:var(--gold);">Current Objective:</strong><br/>
           ${activeObjective}
+          ${activeRumors.length ? '<br/>' + activeRumors.map((r) => `• ${r}`).join('<br/>') : ''}
         </div>
         <div style="margin-bottom:10px;">
           <strong style="color:var(--gold);">Gold:</strong> ${saveState.gold}g

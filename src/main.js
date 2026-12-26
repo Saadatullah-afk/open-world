@@ -79,7 +79,7 @@ const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks, sa
 const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables, saveState, refreshQuestUI);
 
 // Stage 3: Reflective River, Arched Bridge, Dense Elven Forest & Whispering Leaf Pub/Café
-const nature = createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables);
+const nature = createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables, saveState, refreshQuestUI);
 cameraColliders.push(nature.group);
 
 // Stage 4: Monumental 300-Meter Castle, Throne Room, Residents & Climbable Tower Staircase

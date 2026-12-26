@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { getHeightAt, getRiverCenterX, WATER_LEVEL } from '../world/terrain.js';
 import { createHumanNPCMesh } from './npcs.js';
+import { persistSaveState } from '../world/saveState.js';
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -11,7 +12,7 @@ function seeded(seed) {
   };
 }
 
-export function createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables) {
+export function createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables, saveState, onProgressChange) {
   const group = new THREE.Group();
   group.name = 'RiverAndElvenForest';
   const r = seeded(9091);
@@ -380,8 +381,12 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     cafe.add(barrel);
   }
 
-  // Café Tables & Hanging Fairy Lanterns
-  for (const [tx, tz] of [[-4.2, 1.5], [4.2, 1.5], [0, 3.8]]) {
+  // Café Tables, Sittable Stools & Hanging Fairy Lanterns
+  for (const [tx, tz, sitLabel] of [
+    [-4.2, 1.5, 'Sit with Sylvia'],
+    [4.2, 1.5, 'Sit with Thalion'],
+    [0, 3.8, 'Sit at Café Table'],
+  ]) {
     const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 0.9, 12), woodMat);
     tbl.position.set(tx, 0.75, tz);
     tbl.castShadow = true;
@@ -389,7 +394,100 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), lanternGlowMat);
     lantern.position.set(tx, 3.6, tz);
     cafe.add(lantern);
+
+    // Carved wooden stool beside each table
+    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.56, 10), woodMat);
+    stool.position.set(tx, 0.58, tz - 1.35);
+    stool.castShadow = true;
+    cafe.add(stool);
+
+    interactables.push({
+      pos: new THREE.Vector3(cafeX + tx, cafeY + 0.3, cafeZ + tz - 1.35),
+      radius: 2.4,
+      label: sitLabel,
+      onInteract: (player) => {
+        player.sit = true;
+        player.crouch = false;
+        player.lieDown = false;
+        player.sitTarget = { pos: new THREE.Vector3(cafeX + tx, cafeY + 0.35, cafeZ + tz - 1.35), yaw: 0 };
+      },
+    });
   }
+
+  // Served Drink Mug on the Bar (appears when ordered)
+  const servedMug = new THREE.Group();
+  const mugCup = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.22, 10), woodMat);
+  const mugGlow = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.09, 0.05, 10),
+    new THREE.MeshStandardMaterial({ color: '#7ef7d4', emissive: '#3cf0b8', emissiveIntensity: 0.9 })
+  );
+  mugGlow.position.y = 0.1;
+  servedMug.add(mugCup, mugGlow);
+  servedMug.position.set(0, 1.56, -4.1);
+  servedMug.visible = false;
+  cafe.add(servedMug);
+
+  // Rumor Quests (unlocked by pub rumors!)
+  const rumorDefs = [
+    {
+      id: 'rumor_moonpetal',
+      title: 'Rumor: The Moonpetal Bloom',
+      reward: 'Moonpetal Brooch',
+      gold: 60,
+      x: 295,
+      z: -48,
+      color: '#b894ff',
+    },
+    {
+      id: 'rumor_goblet',
+      title: 'Rumor: Sunken Silver Goblet',
+      reward: 'Silverleaf Goblet',
+      gold: 70,
+      x: 174,
+      z: 30,
+      color: '#7ee8ff',
+    },
+  ];
+  const rumorMeshes = rumorDefs.map((rd) => {
+    const rg = new THREE.Group();
+    const ry = getHeightAt(rd.x, rd.z) + 0.45;
+    rg.position.set(rd.x, ry, rd.z);
+    const gem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.28, 0),
+      new THREE.MeshStandardMaterial({ color: rd.color, emissive: rd.color, emissiveIntensity: 0.75, roughness: 0.2 })
+    );
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.36, 0.44, 20),
+      new THREE.MeshBasicMaterial({ color: rd.color, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = -0.22;
+    rg.add(gem, ring);
+    const done = saveState?.quests?.completed?.includes(rd.title);
+    const unlocked = saveState?.quests?.rumors?.includes(rd.id);
+    rg.visible = Boolean(unlocked && !done);
+    scene.add(rg);
+
+    const item = {
+      pos: rg.position,
+      radius: 2.8,
+      label: `Claim ${rd.reward}`,
+      active: rg.visible,
+      onInteract: (_player, hud) => {
+        if (!item.active) return;
+        rg.visible = false;
+        item.active = false;
+        saveState.gold += rd.gold;
+        if (!saveState.quests.completed.includes(rd.title)) saveState.quests.completed.push(rd.title);
+        if (!saveState.inventory.keepsakes.includes(rd.reward)) saveState.inventory.keepsakes.push(rd.reward);
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        hud.openDialogue('Rumor Quest Complete!', rd.title, `You recovered the ${rd.reward} (+${rd.gold}g)!`);
+      },
+    };
+    interactables.push(item);
+    return { rd, rg, item, baseY: ry };
+  });
   const cafeLight = new THREE.PointLight('#ffcf86', 1.8, 22, 1.4);
   cafeLight.position.set(0, 3.5, 0);
   cafe.add(cafeLight);
@@ -480,12 +578,61 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     interactables.push({
       pos: rig.root.position,
       radius: 3.1,
-      label: `Greet ${ed.name}`,
+      label: ed.role === 'Elven Bartender' ? `Order Drink / Talk to ${ed.name}` : `Greet ${ed.name}`,
       onInteract: (player, hud) => {
         elf.greetTimer = 4.0;
         const dx = player.pos.x - rig.root.position.x;
         const dz = player.pos.z - rig.root.position.z;
         rig.root.rotation.y = Math.atan2(dx, dz);
+
+        if (ed.role === 'Elven Bartender') {
+          const rId = 'rumor_moonpetal';
+          const unlocked = saveState.quests.rumors.includes(rId);
+          hud.openDialogue(
+            ed.name,
+            ed.role,
+            unlocked
+              ? ed.line
+              : `${ed.line} Word has it a rare Moonpetal Bloom just sprouted northeast in Silverleaf Woods!`,
+            null,
+            {
+              label: 'Order Starlight Nectar (Free)',
+              onClick: () => {
+                servedMug.visible = true;
+                if (!saveState.quests.rumors.includes(rId)) {
+                  saveState.quests.rumors.push(rId);
+                  rumorMeshes[0].rg.visible = true;
+                  rumorMeshes[0].item.active = true;
+                  persistSaveState(saveState);
+                  if (onProgressChange) onProgressChange();
+                }
+                hud.openDialogue(
+                  ed.name,
+                  'Elven Bartender · Drink Served',
+                  'Master Lirien slides a glowing mug of Starlight Nectar across the oak bar. New quest rumor added to your Journal (J)!'
+                );
+              },
+            }
+          );
+          return;
+        }
+
+        // Other elves share a rumor that starts the Sunken Silver Goblet quest
+        const rId2 = 'rumor_goblet';
+        if ((ed.name === 'Sylvia' || ed.name === 'Thalion') && !saveState.quests.rumors.includes(rId2)) {
+          saveState.quests.rumors.push(rId2);
+          rumorMeshes[1].rg.visible = true;
+          rumorMeshes[1].item.active = true;
+          persistSaveState(saveState);
+          if (onProgressChange) onProgressChange();
+          hud.openDialogue(
+            ed.name,
+            `${ed.role} · Rumor Heard!`,
+            `${ed.line} By the way, I saw a Sunken Silver Goblet glinting near the east riverbank south of the bridge!`
+          );
+          return;
+        }
+
         hud.openDialogue(ed.name, ed.role, ed.line);
       },
     });
@@ -498,6 +645,13 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     // Scroll water normal ripples
     texLib.waterNormal.offset.y = (time * 0.045) % 1;
     texLib.waterNormal.offset.x = Math.sin(time * 0.3) * 0.02;
+
+    for (const rm of rumorMeshes) {
+      if (rm.rg.visible) {
+        rm.rg.rotation.y += dt * 1.8;
+        rm.rg.position.y = rm.baseY + Math.sin(time * 2.8) * 0.14;
+      }
+    }
 
     // Fade sunbeams at night
     rayMat.opacity = env.isNight() ? 0.01 : env.weather === 'rainy' ? 0.03 : 0.095;
