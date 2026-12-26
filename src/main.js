@@ -9,7 +9,7 @@ import { createTerrain, getHeightAt, getLocationInfo } from './world/terrain.js'
 import { PhysicsWorld } from './world/physics.js';
 import { ThirdPersonCamera } from './world/camera.js';
 import { EnvironmentSystem } from './world/environment.js';
-import { loadSaveState } from './world/saveState.js';
+import { loadSaveState, persistSaveState } from './world/saveState.js';
 import { createKayeCharacter } from './assets/characterKay.js';
 import { createMedievalTown } from './assets/town.js';
 import { createBobCat, createTownspeopleAndPigeons } from './assets/npcs.js';
@@ -50,6 +50,7 @@ const camCtrl = new ThirdPersonCamera(camera, renderer.domElement);
 const hud = new HudSystem(root, env);
 const saveState = loadSaveState();
 
+let kaye = null;
 function refreshQuestUI() {
   const names = ["Mayor's Brass Compass", "Baker's Silver Whisk", "Scribe's Starlight Quill"];
   const s = saveState.quests.bobStage;
@@ -60,7 +61,16 @@ function refreshQuestUI() {
     else obj = `Return ${names[s]} to Bob (E)`;
   }
   hud.updateQuestUI(saveState, obj);
+  if (kaye) kaye.setOutfit(saveState.outfits.equipped || 'adventurer');
+  hud.updateOutfitsUI(saveState, (id, spendGold) => {
+    if (spendGold && saveState.gold >= 60) saveState.gold -= 60;
+    if (!saveState.outfits.unlocked.includes(id)) saveState.outfits.unlocked.push(id);
+    saveState.outfits.equipped = id;
+    persistSaveState(saveState);
+    refreshQuestUI();
+  });
 }
+refreshQuestUI();
 refreshQuestUI();
 
 // Terrain
@@ -83,15 +93,22 @@ const nature = createRiverBridgeAndForest(scene, texLib, physics, env, landmarks
 cameraColliders.push(nature.group);
 
 // Stage 4: Monumental 300-Meter Castle, Throne Room, Residents & Climbable Tower Staircase
-const castle = createMonumentalCastle(scene, texLib, physics, env, landmarks, interactables);
+const castle = createMonumentalCastle(scene, texLib, physics, env, landmarks, interactables, saveState, () => {
+  persistSaveState(saveState);
+  refreshQuestUI();
+});
 cameraColliders.push(castle.group);
 
 // Stage 5: Snowy Mountains & Large Sleeping White Dragon
-const mountains = createSnowyMountainsAndDragon(scene, texLib, physics, landmarks, interactables);
+const mountains = createSnowyMountainsAndDragon(scene, texLib, physics, landmarks, interactables, saveState, () => {
+  persistSaveState(saveState);
+  refreshQuestUI();
+});
 cameraColliders.push(mountains.group);
 
 // Playable Heroine: Kareema ("KAYE")
-const kaye = createKayeCharacter();
+kaye = createKayeCharacter();
+refreshQuestUI();
 const startY = getHeightAt(0, 14);
 kaye.root.position.set(0, startY, 14);
 scene.add(kaye.root);
@@ -136,6 +153,10 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'KeyJ') {
     hud.toggleQuests();
+    return;
+  }
+  if (code === 'KeyO') {
+    hud.toggleOutfits();
     return;
   }
   if (code === 'KeyF') {

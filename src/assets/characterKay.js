@@ -82,6 +82,34 @@ export function createKayeCharacter() {
   const capeLowerPivot = new THREE.Group();
   capeLowerPivot.position.set(0, -0.36, 0);
 
+  // Outfit-specific 3D accessories
+  const gownSkirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.44, 0.72, 16, 1, true),
+    tunicMat
+  );
+  gownSkirt.material.side = THREE.DoubleSide;
+  gownSkirt.position.y = -0.34;
+  gownSkirt.castShadow = true;
+  gownSkirt.visible = false;
+  hips.add(gownSkirt);
+
+  const furCollar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.19, 0.055, 8, 16),
+    new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.9 })
+  );
+  furCollar.rotation.x = Math.PI / 2;
+  furCollar.position.y = 0.41;
+  furCollar.visible = false;
+  spine.add(furCollar);
+
+  const leafClasp = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.055, 0),
+    new THREE.MeshStandardMaterial({ color: '#70f2a4', emissive: '#228c4d', emissiveIntensity: 0.5 })
+  );
+  leafClasp.position.set(0, 0.36, 0.165);
+  leafClasp.visible = false;
+  spine.add(leafClasp);
+
   // Neck & Head
   const headGroup = new THREE.Group();
   headGroup.position.y = 0.45;
@@ -131,6 +159,12 @@ export function createKayeCharacter() {
   hairCap.rotation.x = -0.15;
   hairCap.castShadow = true;
   headGroup.add(hairCap);
+
+  const tiara = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.018, 6, 16, Math.PI), trimMat);
+  tiara.position.set(0, 0.34, 0.06);
+  tiara.rotation.x = -0.4;
+  tiara.visible = false;
+  headGroup.add(tiara);
 
   // Bangs
   for (let i = -2; i <= 2; i++) {
@@ -383,5 +417,44 @@ export function createKayeCharacter() {
     skirtPanels[3].rotation.x = -0.05 - moveRatio * 0.12;
   }
 
-  return { root, updateAnimation };
+  function setOutfit(outfitId) {
+    gownSkirt.visible = false;
+    furCollar.visible = false;
+    leafClasp.visible = false;
+    tiara.visible = false;
+    skirtPanels.forEach((p) => (p.visible = true));
+
+    if (outfitId === 'royal') {
+      tunicMat.color.set('#223c7a');
+      capeMat.color.set('#8f1d38');
+      trimMat.color.set('#f5cb5c');
+      pantsMat.color.set('#1e2a4a');
+      leatherMat.color.set('#69452c');
+      gownSkirt.visible = true;
+      tiara.visible = true;
+      skirtPanels.forEach((p) => (p.visible = false));
+    } else if (outfitId === 'elven') {
+      tunicMat.color.set('#2c6b45');
+      capeMat.color.set('#1f5438');
+      trimMat.color.set('#d9e0b2');
+      pantsMat.color.set('#2e382e');
+      leatherMat.color.set('#593b23');
+      leafClasp.visible = true;
+    } else if (outfitId === 'snow') {
+      tunicMat.color.set('#d8e6f2');
+      capeMat.color.set('#466e96');
+      trimMat.color.set('#c4d8eb');
+      pantsMat.color.set('#374659');
+      leatherMat.color.set('#5c4130');
+      furCollar.visible = true;
+    } else {
+      tunicMat.color.set('#1d6b63');
+      capeMat.color.set('#8f2534');
+      trimMat.color.set('#dfb152');
+      pantsMat.color.set('#2b323d');
+      leatherMat.color.set('#4b3120');
+    }
+  }
+
+  return { root, updateAnimation, setOutfit };
 }

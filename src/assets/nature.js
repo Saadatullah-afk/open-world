@@ -629,6 +629,31 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     },
   });
 
+  // Elven Cloak Wardrobe Chest inside The Whispering Leaf
+  const elvenChest = new THREE.Group();
+  elvenChest.position.set(cafeX + 6.0, cafeY + 0.3, cafeZ - 2.5);
+  const ecBox = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.65, 0.7), woodMat);
+  ecBox.position.y = 0.32;
+  const ecGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), herbFlowerMat);
+  ecGem.position.y = 0.78;
+  elvenChest.add(ecBox, ecGem);
+  group.add(elvenChest);
+
+  interactables.push({
+    pos: elvenChest.position,
+    radius: 2.8,
+    label: 'Claim Elven Cloak Outfit',
+    onInteract: (_player, hud) => {
+      if (!saveState.outfits.unlocked.includes('elven')) {
+        saveState.outfits.unlocked.push('elven');
+      }
+      saveState.outfits.equipped = 'elven';
+      persistSaveState(saveState);
+      if (onProgressChange) onProgressChange();
+      hud.openDialogue('Elven Tailor Chest', 'Outfit Unlocked!', 'You unlocked and equipped the Elven Cloak! Press (O) anytime to open your Wardrobe.');
+    },
+  });
+
   group.add(cafe);
   landmarks.push({ x: cafeX, z: cafeZ, color: '#5ce09e', size: 6 });
 

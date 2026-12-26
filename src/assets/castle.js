@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createHumanNPCMesh } from './npcs.js';
 
-export function createMonumentalCastle(scene, texLib, physics, env, landmarks, interactables) {
+export function createMonumentalCastle(scene, texLib, physics, env, landmarks, interactables, saveState, onProgressChange) {
   const castle = new THREE.Group();
   castle.name = 'GrandCitadelCastle';
   const baseY = 8.0;
@@ -252,6 +252,32 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
       player.crouch = false;
       player.lieDown = false;
       player.sitTarget = { pos: new THREE.Vector3(0, keepFloorY + 0.9, -278.1), yaw: 0 };
+    },
+  });
+
+  // Royal Gown Wardrobe Chest beside the Throne
+  const royalChest = new THREE.Group();
+  royalChest.position.set(5.5, keepFloorY, -278);
+  const rcBody = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.75), woodMat);
+  rcBody.position.y = 0.35;
+  const rcTrim = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.14, 0.78), goldMat);
+  rcTrim.position.y = 0.68;
+  royalChest.add(rcBody, rcTrim);
+  castle.add(royalChest);
+
+  interactables.push({
+    pos: royalChest.position,
+    radius: 2.8,
+    label: 'Claim Royal Gown Outfit',
+    onInteract: (_player, hud) => {
+      if (saveState && !saveState.outfits.unlocked.includes('royal')) {
+        saveState.outfits.unlocked.push('royal');
+      }
+      if (saveState) {
+        saveState.outfits.equipped = 'royal';
+        if (onProgressChange) onProgressChange();
+      }
+      hud.openDialogue('Royal Wardrobe', 'Outfit Unlocked!', 'You unlocked and equipped the Royal Gown! Open Wardrobe (O) anytime to change outfits.');
     },
   });
 

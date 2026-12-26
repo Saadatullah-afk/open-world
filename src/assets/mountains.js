@@ -9,7 +9,7 @@ function seeded(seed) {
   };
 }
 
-export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks, interactables) {
+export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks, interactables, saveState, onProgressChange) {
   const group = new THREE.Group();
   group.name = 'SnowyMountainsAndDragon';
   const r = seeded(5551);
@@ -196,6 +196,35 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
         'Ancient White Dragon',
         '*Frostwing opens a glowing ice-blue eye and rumbles softly with a warm, contented purr as you pet his snowy scales.*'
       );
+    },
+  });
+
+  // Snow Clothes Expedition Chest at Dragon's Peak Sanctuary
+  const snowChestX = -224;
+  const snowChestZ = 248;
+  const snowChestY = getHeightAt(snowChestX, snowChestZ);
+  const snowChest = new THREE.Group();
+  snowChest.position.set(snowChestX, snowChestY, snowChestZ);
+  const scBox = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.75), barkMat);
+  scBox.position.y = 0.35;
+  const scCap = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.16, 0.78), snowMat);
+  scCap.position.y = 0.72;
+  snowChest.add(scBox, scCap);
+  group.add(snowChest);
+
+  interactables.push({
+    pos: snowChest.position,
+    radius: 3.0,
+    label: 'Claim Snow Clothes Outfit',
+    onInteract: (_player, hud) => {
+      if (saveState && !saveState.outfits.unlocked.includes('snow')) {
+        saveState.outfits.unlocked.push('snow');
+      }
+      if (saveState) {
+        saveState.outfits.equipped = 'snow';
+        if (onProgressChange) onProgressChange();
+      }
+      hud.openDialogue('Alpine Expedition Pack', 'Outfit Unlocked!', 'You unlocked and equipped the fur-trimmed Snow Clothes! Press (O) anytime to switch outfits.');
     },
   });
 

@@ -17,6 +17,7 @@ export class HudSystem {
       </div>
 
       <div class="top-right-controls">
+        <button class="hud-pill-btn" id="btn-outfits">Outfits (O)</button>
         <button class="hud-pill-btn" id="btn-quests">Quests (J)</button>
         <button class="hud-pill-btn" id="btn-map">Map (Tab)</button>
         <button class="hud-pill-btn" id="btn-controls">Controls</button>
@@ -90,6 +91,14 @@ export class HudSystem {
         </div>
       </div>
 
+      <div class="controls-modal" id="outfits-modal">
+        <div class="controls-card">
+          <h3>KAYE's Wardrobe</h3>
+          <div id="outfits-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+          <button class="dialogue-btn" id="btn-close-outfits">Close (O)</button>
+        </div>
+      </div>
+
       <div class="controls-modal" id="quests-modal">
         <div class="controls-card">
           <h3>Quest Journal & Keepsakes</h3>
@@ -111,6 +120,8 @@ export class HudSystem {
             <strong>X</strong><span>Toggle Lie Down</span>
             <strong>E</strong><span>Interact / Talk / Sit / Pet</span>
             <strong>J</strong><span>Quest Journal & Keepsakes</span>
+            <strong>O</strong><span>Wardrobe / Outfits</span>
+            <strong>F</strong><span>Cast Fishing Rod (on Bridge)</span>
             <strong>Tab</strong><span>Open / Close World Map</span>
           </div>
           <button class="dialogue-btn" id="btn-close-controls">Got it</button>
@@ -147,6 +158,8 @@ export class HudSystem {
     this.worldMapOverlay = document.getElementById('world-map-overlay');
     this.controlsModal = document.getElementById('controls-modal');
     this.questsModal = document.getElementById('quests-modal');
+    this.outfitsModal = document.getElementById('outfits-modal');
+    this.outfitsList = document.getElementById('outfits-list');
     this.questsList = document.getElementById('quests-list');
     this.hudGold = document.getElementById('hud-gold');
     this.qtBody = document.getElementById('qt-body');
@@ -195,6 +208,14 @@ export class HudSystem {
     document.getElementById('btn-close-map').onclick = (e) => {
       e.stopPropagation();
       this.toggleMap(false);
+    };
+    document.getElementById('btn-outfits').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleOutfits();
+    };
+    document.getElementById('btn-close-outfits').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleOutfits(false);
     };
     document.getElementById('btn-quests').onclick = (e) => {
       e.stopPropagation();
@@ -295,13 +316,59 @@ export class HudSystem {
   isAnyModalOpen() {
     return (
       this.questsModal.classList.contains('visible') ||
-      this.controlsModal.classList.contains('visible')
+      this.controlsModal.classList.contains('visible') ||
+      this.outfitsModal.classList.contains('visible')
     );
   }
 
   closeModals() {
     this.questsModal.classList.remove('visible');
     this.controlsModal.classList.remove('visible');
+    this.outfitsModal.classList.remove('visible');
+  }
+
+  toggleOutfits(force) {
+    const open = force !== undefined ? force : !this.outfitsModal.classList.contains('visible');
+    this.outfitsModal.classList.toggle('visible', open);
+    if (open && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }
+
+  updateOutfitsUI(saveState, onEquip) {
+    if (!this.outfitsList) return;
+    const catalog = [
+      { id: 'adventurer', name: 'Adventurer Tunic', hint: 'Default outfit' },
+      { id: 'royal', name: 'Royal Gown & Tiara', hint: 'Unlock in Castle Throne Room (or 60g)' },
+      { id: 'elven', name: 'Elven Cloak', hint: 'Unlock at Whispering Leaf Café (or 60g)' },
+      { id: 'snow', name: 'Snow Clothes', hint: "Unlock at Dragon's Peak (or 60g)" },
+    ];
+    this.outfitsList.innerHTML = '';
+    for (const item of catalog) {
+      const unlocked = saveState.outfits.unlocked.includes(item.id);
+      const equipped = saveState.outfits.equipped === item.id;
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid rgba(240,207,123,0.28); border-radius:8px; background:rgba(255,255,255,0.04);';
+      row.innerHTML = `<div><strong style="color:var(--gold); font-size:13px;">${item.name}</strong><div style="font-size:11px; color:var(--text-muted);">${equipped ? 'Equipped' : unlocked ? 'Unlocked' : item.hint}</div></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'dialogue-btn';
+      if (equipped) {
+        btn.textContent = 'Equipped';
+        btn.disabled = true;
+      } else if (unlocked) {
+        btn.textContent = 'Equip';
+        btn.onclick = () => onEquip(item.id, false);
+      } else if (saveState.gold >= 60) {
+        btn.textContent = 'Unlock (60g)';
+        btn.onclick = () => onEquip(item.id, true);
+      } else {
+        btn.textContent = 'Locked';
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+      }
+      row.appendChild(btn);
+      this.outfitsList.appendChild(row);
+    }
   }
 
   openDialogue(speaker, role, text, onClose = null, actionBtn = null) {
