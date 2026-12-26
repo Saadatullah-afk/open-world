@@ -457,7 +457,20 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
   return { update, pos: root.position };
 }
 
-export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables) {
+const GIFT_BY_NPC = {
+  Alden: 'Warm Honey Loaf',
+  Clara: 'River Herb Bundle',
+  Bram: 'Forged Iron Charm',
+  Mirelle: 'Embroidered Silk Ribbon',
+  Rowan: 'Leatherbound Pocket Almanac',
+  Talia: 'Pressed Sunblossom',
+  Garrick: 'Carved Limestone Owl',
+  Elowen: 'Alpine Cream Jar',
+  Cedric: 'Oakhaven Watch Badge',
+  Nora: 'Illuminated Storybook',
+};
+
+export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables, saveState, onProgressChange) {
   const npcs = [];
   const names = [
     ['Alden', 'Town Baker', 'Fresh honey loaves just came out of the oven!'],
@@ -483,11 +496,11 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       hasApron: i % 4 === 0,
     });
 
-    const home = housesMeta.length > 0
-      ? housesMeta[i % housesMeta.length]
-      : { insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
     const startX = (Math.random() - 0.5) * 60;
     const startZ = (Math.random() - 0.5) * 50;
+    const home = housesMeta.length > 0
+      ? housesMeta[i % housesMeta.length]
+      : { name: 'Oakhaven Cottage', insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ), doorPos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
     rig.root.position.set(startX, getHeightAt(startX, startZ), startZ);
     scene.add(rig.root);
 
@@ -513,7 +526,47 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         const dx = player.pos.x - rig.root.position.x;
         const dz = player.pos.z - rig.root.position.z;
         rig.root.rotation.y = Math.atan2(dx, dz);
-        hud.openDialogue(name, role, line);
+
+        const f = saveState.friendship[name] || { points: 0, gifted: false, invited: false };
+        const questBonus = (saveState.quests.completed?.length || 0) > 0 && !f.helpedAck ? 1 : 0;
+        if (questBonus) f.helpedAck = true;
+        f.points += 1 + questBonus;
+        saveState.friendship[name] = f;
+
+        let msg = line;
+        let actionBtn = null;
+
+        if (f.points === 1) {
+          msg = questBonus
+            ? `Word travels fast, KAYE! Thank you for helping around town. ${line}`
+            : `${line} It is a pleasure to meet you, KAYE!`;
+        } else if (f.points >= 2 && !f.gifted) {
+          const gift = GIFT_BY_NPC[name] || 'Town Keepsake';
+          f.gifted = true;
+          saveState.gold += 15;
+          if (!saveState.inventory.keepsakes.includes(gift)) {
+            saveState.inventory.keepsakes.push(gift);
+          }
+          msg = `Good to see you again, my friend KAYE! Please take this gift: ${gift} (+15g).`;
+        } else if (f.points >= 3) {
+          f.invited = true;
+          msg = `You are always welcome here, dear friend KAYE! Please, come visit me inside ${home.name} anytime.`;
+          actionBtn = {
+            label: `Visit ${home.name}`,
+            onClick: () => {
+              player.pos.copy(home.insidePos);
+              player.velY = 0;
+              hud.closeDialogue();
+            },
+          };
+        } else {
+          msg = `Lovely to see you again, KAYE! ${line}`;
+        }
+
+        persistSaveState(saveState);
+        if (onProgressChange) onProgressChange();
+        const level = Math.min(3, f.points);
+        hud.openDialogue(name, `${role} · Friendship ★${level}/3`, msg, null, actionBtn);
       },
     });
   });

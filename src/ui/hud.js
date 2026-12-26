@@ -67,6 +67,7 @@ export class HudSystem {
         </div>
         <div class="dialogue-text" id="dlg-text">Hello, darling!</div>
         <div class="dialogue-footer">
+          <button class="dialogue-btn" id="dlg-action" style="display:none;"></button>
           <button class="dialogue-btn" id="dlg-close">Close (E / Esc)</button>
         </div>
       </div>
@@ -142,6 +143,7 @@ export class HudSystem {
     this.dlgSpeaker = document.getElementById('dlg-speaker');
     this.dlgRole = document.getElementById('dlg-role');
     this.dlgText = document.getElementById('dlg-text');
+    this.dlgAction = document.getElementById('dlg-action');
     this.worldMapOverlay = document.getElementById('world-map-overlay');
     this.controlsModal = document.getElementById('controls-modal');
     this.questsModal = document.getElementById('quests-modal');
@@ -237,6 +239,7 @@ export class HudSystem {
     if (this.questsList) {
       const completed = saveState.quests.completed || [];
       const keepsakes = saveState.inventory.keepsakes || [];
+      const friends = Object.entries(saveState.friendship || {});
       this.questsList.innerHTML = `
         <div style="margin-bottom:10px;">
           <strong style="color:var(--gold);">Current Objective:</strong><br/>
@@ -246,11 +249,15 @@ export class HudSystem {
           <strong style="color:var(--gold);">Gold:</strong> ${saveState.gold}g
         </div>
         <div style="margin-bottom:10px;">
+          <strong style="color:var(--gold);">Friendships (${friends.length}):</strong><br/>
+          ${friends.length ? friends.map(([n, d]) => `${n}: ★${Math.min(3, d.points)}/3${d.invited ? ' (Home Invited)' : ''}`).join('<br/>') : '<span style="color:var(--text-muted)">Greet townspeople to build friendship</span>'}
+        </div>
+        <div style="margin-bottom:10px;">
           <strong style="color:var(--gold);">Completed Quests (${completed.length}):</strong><br/>
           ${completed.length ? completed.map((q) => `✓ ${q}`).join('<br/>') : '<span style="color:var(--text-muted)">None yet</span>'}
         </div>
         <div>
-          <strong style="color:var(--gold);">Keepsakes & Rewards (${keepsakes.length}):</strong><br/>
+          <strong style="color:var(--gold);">Keepsakes & Gifts (${keepsakes.length}):</strong><br/>
           ${keepsakes.length ? keepsakes.map((k) => `★ ${k}`).join('<br/>') : '<span style="color:var(--text-muted)">None yet</span>'}
         </div>
       `;
@@ -287,12 +294,23 @@ export class HudSystem {
     this.controlsModal.classList.remove('visible');
   }
 
-  openDialogue(speaker, role, text, onClose = null) {
+  openDialogue(speaker, role, text, onClose = null, actionBtn = null) {
     this.dialogueOpen = true;
     this.onDialogueClose = onClose;
     this.dlgSpeaker.textContent = speaker;
     this.dlgRole.textContent = role;
     this.dlgText.textContent = text;
+    if (actionBtn && this.dlgAction) {
+      this.dlgAction.textContent = actionBtn.label;
+      this.dlgAction.style.display = 'inline-block';
+      this.dlgAction.onclick = (e) => {
+        e.stopPropagation();
+        actionBtn.onClick();
+      };
+    } else if (this.dlgAction) {
+      this.dlgAction.style.display = 'none';
+      this.dlgAction.onclick = null;
+    }
     this.dialogueBox.classList.add('visible');
     this.interactPrompt.classList.remove('visible');
     if (document.pointerLockElement) {

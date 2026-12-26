@@ -76,7 +76,7 @@ const interactables = [];
 const town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables);
 cameraColliders.push(town.townGroup);
 const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks, saveState, refreshQuestUI);
-const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables);
+const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables, saveState, refreshQuestUI);
 
 // Stage 3: Reflective River, Arched Bridge, Dense Elven Forest & Whispering Leaf Pub/Café
 const nature = createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables);
