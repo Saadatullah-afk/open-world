@@ -132,6 +132,7 @@ export class HudSystem {
             <strong>O</strong><span>Wardrobe / Outfits</span>
             <strong>B</strong><span>Decorate KAYE's House</span>
             <strong>F</strong><span>Cast Fishing Rod (on Bridge)</span>
+            <strong>R</strong><span>Mount / Dismount Horse</span>
             <strong>Tab</strong><span>Open / Close World Map</span>
           </div>
           <button class="dialogue-btn" id="btn-close-controls">Got it</button>

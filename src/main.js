@@ -16,6 +16,7 @@ import { createBobCat, createTownspeopleAndPigeons } from './assets/npcs.js';
 import { createRiverBridgeAndForest } from './assets/nature.js';
 import { createMonumentalCastle } from './assets/castle.js';
 import { createSnowyMountainsAndDragon } from './assets/mountains.js';
+import { createMount } from './assets/mount.js';
 import { HudSystem } from './ui/hud.js';
 
 const root = document.getElementById('game-root');
@@ -115,6 +116,25 @@ const mountains = createSnowyMountainsAndDragon(scene, texLib, physics, landmark
 });
 cameraColliders.push(mountains.group);
 
+// Feature 8: Rideable Royal Mount
+const mount = createMount(scene, landmarks, interactables);
+const mountInteract = {
+  pos: mount.pos,
+  radius: 3.4,
+  label: 'Ride Horse (E / R)',
+  onInteract: (pl) => {
+    pl.ridingMount = !pl.ridingMount;
+    pl.sit = pl.ridingMount;
+    pl.crouch = false;
+    pl.lieDown = false;
+    pl.sitTarget = null;
+    if (!pl.ridingMount) {
+      pl.pos.x += 1.4;
+    }
+  },
+};
+interactables.push(mountInteract);
+
 // Playable Heroine: Kareema ("KAYE")
 kaye = createKayeCharacter();
 refreshQuestUI();
@@ -134,6 +154,7 @@ const player = {
   sit: false,
   sitTarget: null,
   petTimer: 0,
+  ridingMount: false,
 };
 
 // Input State
@@ -172,6 +193,15 @@ window.addEventListener('keydown', (e) => {
     hud.toggleHouseDecor();
     return;
   }
+  if (code === 'KeyR') {
+    if (player.ridingMount) {
+      mountInteract.onInteract(player);
+    } else if (player.pos.distanceTo(mount.pos) < 12) {
+      mount.pos.copy(player.pos).add(new THREE.Vector3(1.5, 0, 0));
+      mount.pos.y = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y + 2, 1.5);
+    }
+    return;
+  }
   if (code === 'KeyF') {
     const nearest = getNearestInteractable();
     if (nearest && nearest.label.includes('Fish')) {
@@ -190,7 +220,12 @@ window.addEventListener('keydown', (e) => {
     player.sit = false;
     player.sitTarget = null;
   } else if (code === 'Space') {
-    if (player.sit) {
+    if (player.ridingMount) {
+      if (player.grounded) {
+        player.velY = 9.2;
+        player.grounded = false;
+      }
+    } else if (player.sit) {
       player.sit = false;
       player.sitTarget = null;
     } else if (player.grounded) {
@@ -245,6 +280,10 @@ function getNearestInteractable() {
 }
 
 function handleInteract() {
+  if (player.ridingMount) {
+    mountInteract.onInteract(player);
+    return;
+  }
   if (player.sit) {
     player.sit = false;
     player.sitTarget = null;
@@ -282,16 +321,22 @@ function animate() {
   }
 
   const hasInput = moveX !== 0 || moveZ !== 0;
-  if (hasInput && (player.sit || player.lieDown)) {
+  if (hasInput && !player.ridingMount && (player.sit || player.lieDown)) {
     player.sit = false;
     player.sitTarget = null;
     player.lieDown = false;
   }
 
   const running = Boolean(keys['ShiftLeft'] || keys['ShiftRight']) && !player.crouch;
-  const maxSpeed = player.crouch ? 3.2 : running ? 11.5 : 6.0;
+  const maxSpeed = player.ridingMount
+    ? (running ? 17.5 : 9.5)
+    : player.crouch
+      ? 3.2
+      : running
+        ? 11.5
+        : 6.0;
 
-  if (hasInput && !player.sit) {
+  if (hasInput && (!player.sit || player.ridingMount)) {
     const len = Math.hypot(moveX, moveZ);
     moveX /= len;
     moveZ /= len;
@@ -303,8 +348,9 @@ function animate() {
     const worldDZ = -moveX * sinY + moveZ * cosY;
 
     player.speed = THREE.MathUtils.damp(player.speed, maxSpeed, 10, dt);
-    player.pos.x += worldDX * player.speed * dt;
-    player.pos.z += worldDZ * player.speed * dt;
+    const activePos = player.ridingMount ? mount.pos : player.pos;
+    activePos.x += worldDX * player.speed * dt;
+    activePos.z += worldDZ * player.speed * dt;
 
     const targetYaw = Math.atan2(worldDX, worldDZ);
     let diff = targetYaw - player.yaw;
@@ -316,24 +362,45 @@ function animate() {
   }
 
   // Collisions & Gravity
-  if (!player.sit) {
-    physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
-
-    const prevY = player.pos.y;
+  if (player.ridingMount) {
+    const prevY = mount.pos.y;
+    physics.resolveHorizontal(mount.pos, 0.72, 2.0);
     player.velY -= 22.0 * dt;
-    player.pos.y += player.velY * dt;
-
-    const groundY = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y, 0.9, prevY);
-    if (player.pos.y <= groundY) {
-      player.pos.y = groundY;
+    mount.pos.y += player.velY * dt;
+    const groundY = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y, 1.0, prevY);
+    if (mount.pos.y <= groundY) {
+      mount.pos.y = groundY;
       player.velY = 0;
       player.grounded = true;
-    } else if (player.pos.y > groundY + 0.12) {
+    } else if (mount.pos.y > groundY + 0.12) {
       player.grounded = false;
     }
-  } else if (player.sitTarget) {
-    player.pos.copy(player.sitTarget.pos);
-    player.yaw = player.sitTarget.yaw;
+    mount.root.rotation.y = player.yaw;
+    mount.updateAnimation(dt, player.speed, player.grounded);
+    player.pos.set(mount.pos.x, mount.pos.y + 1.05, mount.pos.z);
+    mountInteract.active = false;
+  } else {
+    mountInteract.active = true;
+    mount.updateAnimation(dt, 0, true);
+    if (!player.sit) {
+      physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
+
+      const prevY = player.pos.y;
+      player.velY -= 22.0 * dt;
+      player.pos.y += player.velY * dt;
+
+      const groundY = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y, 0.9, prevY);
+      if (player.pos.y <= groundY) {
+        player.pos.y = groundY;
+        player.velY = 0;
+        player.grounded = true;
+      } else if (player.pos.y > groundY + 0.12) {
+        player.grounded = false;
+      }
+    } else if (player.sitTarget) {
+      player.pos.copy(player.sitTarget.pos);
+      player.yaw = player.sitTarget.yaw;
+    }
   }
 
   if (player.petTimer > 0) {
@@ -367,8 +434,10 @@ function animate() {
   if (hudTick > 0.05) {
     hudTick = 0;
     const locInfo = getLocationInfo(player.pos.x, player.pos.z, player.pos.y);
-    const posture = player.sit
-      ? 'Seated'
+    const posture = player.ridingMount
+      ? 'Riding Mount'
+      : player.sit
+        ? 'Seated'
       : player.lieDown
         ? 'Lying Down'
         : player.crouch
