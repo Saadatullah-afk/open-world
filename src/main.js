@@ -22,7 +22,7 @@ import { HudSystem } from './ui/hud.js';
 const root = document.getElementById('game-root');
 
 // Renderer with soft shadows & ACES Filmic tone mapping
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -158,6 +158,28 @@ const player = {
   ridingDragon: false,
 };
 
+// Photo Mode free camera state
+const photoCam = {
+  pos: new THREE.Vector3(),
+  look: new THREE.Vector3(),
+};
+
+hud.onPhotoToggle = (active) => {
+  if (active) {
+    photoCam.pos.copy(camera.position);
+  }
+};
+
+hud.onPhotoSnap = () => {
+  composer.render();
+  const dataUrl = renderer.domElement.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = `kaye-realm-${Date.now()}.png`;
+  a.click();
+  hud.openDialogue('Photo Mode', 'Screenshot Saved', 'Saved crisp screenshot PNG to your Downloads folder!');
+};
+
 // Input State
 const keys = {};
 window.addEventListener('keydown', (e) => {
@@ -170,6 +192,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Escape') {
     hud.closeDialogue();
     if (hud.mapOpen) hud.toggleMap(false);
+    if (hud.photoMode) hud.togglePhotoMode(false);
     hud.closeModals();
     return;
   }
@@ -181,6 +204,16 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+
+  if (code === 'KeyP') {
+    hud.togglePhotoMode();
+    return;
+  }
+  if (hud.photoMode && code === 'KeyH') {
+    hud.togglePhotoHudVisibility();
+    return;
+  }
+  if (hud.photoMode) return;
 
   if (code === 'KeyJ') {
     hud.toggleQuests();
@@ -322,6 +355,31 @@ let hudTick = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
+
+  if (hud.photoMode) {
+    const fSpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 22 : 10;
+    const sinY = Math.sin(camCtrl.yaw);
+    const cosY = Math.cos(camCtrl.yaw);
+    let mx = 0, mz = 0, my = 0;
+    if (keys['KeyW']) mz -= 1;
+    if (keys['KeyS']) mz += 1;
+    if (keys['KeyA']) mx -= 1;
+    if (keys['KeyD']) mx += 1;
+    if (keys['Space']) my += 1;
+    if (keys['KeyC']) my -= 1;
+    photoCam.pos.x += (mx * cosY + mz * sinY) * fSpeed * dt;
+    photoCam.pos.z += (-mx * sinY + mz * cosY) * fSpeed * dt;
+    photoCam.pos.y += my * fSpeed * dt;
+    const lookDir = new THREE.Vector3(
+      -Math.sin(camCtrl.yaw) * Math.cos(camCtrl.pitch),
+      -Math.sin(camCtrl.pitch),
+      -Math.cos(camCtrl.yaw) * Math.cos(camCtrl.pitch)
+    );
+    photoCam.look.copy(photoCam.pos).add(lookDir);
+    camCtrl.update(dt, player.pos, cameraColliders, null, { pos: photoCam.pos, look: photoCam.look });
+    composer.render();
+    return;
+  }
 
   // Movement input
   let moveX = 0;

@@ -17,6 +17,7 @@ export class HudSystem {
       </div>
 
       <div class="top-right-controls">
+        <button class="hud-pill-btn" id="btn-photo">Photo (P)</button>
         <button class="hud-pill-btn" id="btn-house">Home (B)</button>
         <button class="hud-pill-btn" id="btn-outfits">Outfits (O)</button>
         <button class="hud-pill-btn" id="btn-quests">Quests (J)</button>
@@ -71,6 +72,16 @@ export class HudSystem {
         <div class="dialogue-footer">
           <button class="dialogue-btn" id="dlg-action" style="display:none;"></button>
           <button class="dialogue-btn" id="dlg-close">Close (E / Esc)</button>
+        </div>
+      </div>
+
+      <div class="dialogue-box" id="photo-bar" style="width:auto; min-width:420px; bottom:24px; padding:12px 18px;">
+        <div style="display:flex; align-items:center; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <span style="font-family:'Cinzel',serif; color:var(--gold); font-weight:700;">PHOTO MODE (Paused)</span>
+          <span style="font-size:11px; color:var(--text-muted);">WASD Move · Space/C Up/Down · Drag Look</span>
+          <button class="dialogue-btn" id="btn-photo-snap">📸 Save Screenshot</button>
+          <button class="dialogue-btn" id="btn-photo-hide">Hide UI (H)</button>
+          <button class="dialogue-btn" id="btn-photo-exit">Exit (P)</button>
         </div>
       </div>
 
@@ -133,6 +144,7 @@ export class HudSystem {
             <strong>B</strong><span>Decorate KAYE's House</span>
             <strong>F</strong><span>Cast Fishing Rod (on Bridge)</span>
             <strong>R</strong><span>Mount / Dismount Horse</span>
+            <strong>P</strong><span>Photo Mode (Free Camera & Screenshot)</span>
             <strong>Tab</strong><span>Open / Close World Map</span>
           </div>
           <button class="dialogue-btn" id="btn-close-controls">Got it</button>
@@ -173,6 +185,10 @@ export class HudSystem {
     this.outfitsList = document.getElementById('outfits-list');
     this.houseModal = document.getElementById('house-modal');
     this.houseList = document.getElementById('house-list');
+    this.photoBar = document.getElementById('photo-bar');
+    this.photoMode = false;
+    this.onPhotoSnap = null;
+    this.onPhotoToggle = null;
     this.questsList = document.getElementById('quests-list');
     this.hudGold = document.getElementById('hud-gold');
     this.qtBody = document.getElementById('qt-body');
@@ -221,6 +237,22 @@ export class HudSystem {
     document.getElementById('btn-close-map').onclick = (e) => {
       e.stopPropagation();
       this.toggleMap(false);
+    };
+    document.getElementById('btn-photo').onclick = (e) => {
+      e.stopPropagation();
+      this.togglePhotoMode();
+    };
+    document.getElementById('btn-photo-exit').onclick = (e) => {
+      e.stopPropagation();
+      this.togglePhotoMode(false);
+    };
+    document.getElementById('btn-photo-snap').onclick = (e) => {
+      e.stopPropagation();
+      if (this.onPhotoSnap) this.onPhotoSnap();
+    };
+    document.getElementById('btn-photo-hide').onclick = (e) => {
+      e.stopPropagation();
+      this.togglePhotoHudVisibility();
     };
     document.getElementById('btn-house').onclick = (e) => {
       e.stopPropagation();
@@ -348,6 +380,36 @@ export class HudSystem {
     this.controlsModal.classList.remove('visible');
     this.outfitsModal.classList.remove('visible');
     this.houseModal.classList.remove('visible');
+  }
+
+  togglePhotoMode(force) {
+    this.photoMode = force !== undefined ? force : !this.photoMode;
+    this.photoBar.classList.toggle('visible', this.photoMode);
+    if (!this.photoMode) {
+      this.setHudHidden(false);
+    }
+    if (this.photoMode && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+    if (this.onPhotoToggle) this.onPhotoToggle(this.photoMode);
+  }
+
+  setHudHidden(hidden) {
+    const els = [
+      document.getElementById('loc-banner'),
+      document.querySelector('.top-right-controls'),
+      document.getElementById('quest-tracker'),
+      document.querySelector('.bottom-left-hud'),
+      document.getElementById('posture-badge'),
+    ];
+    for (const el of els) {
+      if (el) el.style.opacity = hidden ? '0' : '1';
+    }
+    this._hudHidden = hidden;
+  }
+
+  togglePhotoHudVisibility() {
+    this.setHudHidden(!this._hudHidden);
   }
 
   toggleHouseDecor(force) {
