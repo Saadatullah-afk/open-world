@@ -155,6 +155,7 @@ const player = {
   sitTarget: null,
   petTimer: 0,
   ridingMount: false,
+  ridingDragon: false,
 };
 
 // Input State
@@ -210,16 +211,19 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (code === 'KeyC') {
+    if (player.ridingDragon) return;
     player.crouch = !player.crouch;
     if (player.crouch) player.lieDown = false;
     player.sit = false;
     player.sitTarget = null;
   } else if (code === 'KeyX') {
+    if (player.ridingDragon) return;
     player.lieDown = !player.lieDown;
     if (player.lieDown) player.crouch = false;
     player.sit = false;
     player.sitTarget = null;
   } else if (code === 'Space') {
+    if (player.ridingDragon) return;
     if (player.ridingMount) {
       if (player.grounded) {
         player.velY = 9.2;
@@ -280,6 +284,15 @@ function getNearestInteractable() {
 }
 
 function handleInteract() {
+  if (player.ridingDragon) {
+    player.ridingDragon = false;
+    player.sit = false;
+    mountains.setFlyingState(false);
+    const gy = physics.getGroundY(mountains.dragon.position.x + 5, mountains.dragon.position.z, mountains.dragon.position.y + 4, 2);
+    player.pos.set(mountains.dragon.position.x + 5, gy, mountains.dragon.position.z);
+    player.velY = 0;
+    return;
+  }
   if (player.ridingMount) {
     mountInteract.onInteract(player);
     return;
@@ -321,22 +334,24 @@ function animate() {
   }
 
   const hasInput = moveX !== 0 || moveZ !== 0;
-  if (hasInput && !player.ridingMount && (player.sit || player.lieDown)) {
+  if (hasInput && !player.ridingMount && !player.ridingDragon && (player.sit || player.lieDown)) {
     player.sit = false;
     player.sitTarget = null;
     player.lieDown = false;
   }
 
   const running = Boolean(keys['ShiftLeft'] || keys['ShiftRight']) && !player.crouch;
-  const maxSpeed = player.ridingMount
-    ? (running ? 17.5 : 9.5)
-    : player.crouch
-      ? 3.2
-      : running
-        ? 11.5
-        : 6.0;
+  const maxSpeed = player.ridingDragon
+    ? (running ? 42.0 : 24.0)
+    : player.ridingMount
+      ? (running ? 17.5 : 9.5)
+      : player.crouch
+        ? 3.2
+        : running
+          ? 11.5
+          : 6.0;
 
-  if (hasInput && (!player.sit || player.ridingMount)) {
+  if (hasInput && (!player.sit || player.ridingMount || player.ridingDragon)) {
     const len = Math.hypot(moveX, moveZ);
     moveX /= len;
     moveZ /= len;
@@ -348,7 +363,7 @@ function animate() {
     const worldDZ = -moveX * sinY + moveZ * cosY;
 
     player.speed = THREE.MathUtils.damp(player.speed, maxSpeed, 10, dt);
-    const activePos = player.ridingMount ? mount.pos : player.pos;
+    const activePos = player.ridingDragon ? mountains.dragon.position : player.ridingMount ? mount.pos : player.pos;
     activePos.x += worldDX * player.speed * dt;
     activePos.z += worldDZ * player.speed * dt;
 
@@ -361,8 +376,21 @@ function animate() {
     player.speed = THREE.MathUtils.damp(player.speed, 0, 12, dt);
   }
 
-  // Collisions & Gravity
-  if (player.ridingMount) {
+  // Collisions, Flight & Gravity
+  if (player.ridingDragon) {
+    const dPos = mountains.dragon.position;
+    if (!hud.dialogueOpen && !hud.mapOpen && !hud.isAnyModalOpen()) {
+      if (keys['Space']) dPos.y += 18 * dt;
+      if (keys['KeyC']) dPos.y -= 18 * dt;
+    }
+    const minGround = getHeightAt(dPos.x, dPos.z) + 1.5;
+    dPos.x = THREE.MathUtils.clamp(dPos.x, -390, 390);
+    dPos.z = THREE.MathUtils.clamp(dPos.z, -390, 390);
+    dPos.y = THREE.MathUtils.clamp(dPos.y, minGround, 320);
+    mountains.dragon.rotation.y = player.yaw;
+    player.pos.set(dPos.x, dPos.y + 4.0, dPos.z);
+    player.grounded = false;
+  } else if (player.ridingMount) {
     const prevY = mount.pos.y;
     physics.resolveHorizontal(mount.pos, 0.72, 2.0);
     player.velY -= 22.0 * dt;
@@ -434,8 +462,10 @@ function animate() {
   if (hudTick > 0.05) {
     hudTick = 0;
     const locInfo = getLocationInfo(player.pos.x, player.pos.z, player.pos.y);
-    const posture = player.ridingMount
-      ? 'Riding Mount'
+    const posture = player.ridingDragon
+      ? 'Dragon Flight'
+      : player.ridingMount
+        ? 'Riding Mount'
       : player.sit
         ? 'Seated'
       : player.lieDown

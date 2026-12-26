@@ -180,24 +180,56 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
   }
 
   group.add(dragon);
-  physics.addBox(dx - 4.5, dy, dz - 5.5, dx + 4.5, dy + 6, dz + 7.5);
+  const dragonRestBox = { minX: dx - 4.5, minY: dy, minZ: dz - 5.5, maxX: dx + 4.5, maxY: dy + 6, maxZ: dz + 7.5 };
+  physics.boxColliders.push(dragonRestBox);
   landmarks.push({ x: dx, z: dz, color: '#eef7ff', size: 8 });
 
   let petWakeTimer = 0;
-  interactables.push({
+  let petCount = 0;
+  let isFlying = false;
+
+  const dragonInteract = {
     pos: new THREE.Vector3(dx + 3.2, dy, dz + 5.5),
-    radius: 6.0,
+    radius: 6.5,
     label: 'Pet the White Dragon',
+    active: true,
     onInteract: (player, hud) => {
       player.petTimer = 2.2;
-      petWakeTimer = 5.0;
-      hud.openDialogue(
-        'Frostwing',
-        'Ancient White Dragon',
-        '*Frostwing opens a glowing ice-blue eye and rumbles softly with a warm, contented purr as you pet his snowy scales.*'
-      );
+      petWakeTimer = 6.0;
+      petCount += 1;
+
+      if (petCount < 3) {
+        hud.openDialogue(
+          'Frostwing',
+          `Ancient White Dragon · Affection ${petCount}/3`,
+          `*Frostwing opens a glowing ice-blue eye and purrs softly as you pet his snowy scales. (${petCount}/3 — pet ${3 - petCount} more time${3 - petCount > 1 ? 's' : ''} to wake him for flight!)*`
+        );
+      } else {
+        dragonInteract.label = 'Fly with Frostwing (E)';
+        hud.openDialogue(
+          'Frostwing',
+          'Ancient White Dragon · Awakened!',
+          '*Frostwing spreads his mighty snowy wings and bows his head for you to climb aboard!* (Controls: WASD Fly, Shift Boost, Space Ascend, C Descend, E Land/Dismount)',
+          null,
+          {
+            label: 'Fly with Frostwing!',
+            onClick: () => {
+              hud.closeDialogue();
+              player.ridingDragon = true;
+              player.ridingMount = false;
+              player.sit = true;
+              player.crouch = false;
+              player.lieDown = false;
+              isFlying = true;
+              dragonRestBox.maxY = -999; // disable rest collider while flying
+              dragon.position.y = Math.max(dragon.position.y, dy + 6);
+            },
+          }
+        );
+      }
     },
-  });
+  };
+  interactables.push(dragonInteract);
 
   // Snow Clothes Expedition Chest at Dragon's Peak Sanctuary
   const snowChestX = -224;
@@ -247,17 +279,27 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
   scene.add(group);
 
   function update(dt, time) {
-    // Rhythmic sleeping breath
+    // Rhythmic sleeping breath & majestic wingbeats during flight
     const breath = 1 + Math.sin(time * 1.15) * 0.045;
     torso.scale.set(breath, 1, breath);
 
-    if (petWakeTimer > 0) {
-      petWakeTimer -= dt;
-      headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, -0.22, 4, dt);
-      eyeMat.emissiveIntensity = THREE.MathUtils.damp(eyeMat.emissiveIntensity, 1.8, 5, dt);
+    if (isFlying) {
+      const flap = Math.sin(time * 5.2) * 0.48;
+      wings[0].rotation.z = flap;
+      wings[1].rotation.z = -flap;
+      headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, -0.1, 6, dt);
+      eyeMat.emissiveIntensity = 1.9;
     } else {
-      headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, Math.sin(time * 1.15) * 0.03, 4, dt);
-      eyeMat.emissiveIntensity = THREE.MathUtils.damp(eyeMat.emissiveIntensity, 0.12, 4, dt);
+      wings[0].rotation.z = THREE.MathUtils.damp(wings[0].rotation.z, 0, 6, dt);
+      wings[1].rotation.z = THREE.MathUtils.damp(wings[1].rotation.z, 0, 6, dt);
+      if (petWakeTimer > 0) {
+        petWakeTimer -= dt;
+        headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, -0.22, 4, dt);
+        eyeMat.emissiveIntensity = THREE.MathUtils.damp(eyeMat.emissiveIntensity, 1.8, 5, dt);
+      } else {
+        headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, Math.sin(time * 1.15) * 0.03, 4, dt);
+        eyeMat.emissiveIntensity = THREE.MathUtils.damp(eyeMat.emissiveIntensity, 0.12, 4, dt);
+      }
     }
 
     // Drift alpine snow
@@ -270,5 +312,21 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
     pos.needsUpdate = true;
   }
 
-  return { group, update };
+  function setFlyingState(flying) {
+    isFlying = flying;
+    dragonInteract.active = !flying;
+    if (!flying) {
+      const gy = getHeightAt(dragon.position.x, dragon.position.z);
+      dragon.position.y = gy;
+      dragonInteract.pos.set(dragon.position.x + 2.5, gy, dragon.position.z + 4.0);
+      dragonRestBox.minX = dragon.position.x - 4.5;
+      dragonRestBox.maxX = dragon.position.x + 4.5;
+      dragonRestBox.minZ = dragon.position.z - 5.5;
+      dragonRestBox.maxZ = dragon.position.z + 7.5;
+      dragonRestBox.minY = gy;
+      dragonRestBox.maxY = gy + 6;
+    }
+  }
+
+  return { group, update, dragon, setFlyingState };
 }
