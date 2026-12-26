@@ -28,7 +28,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   }
   riverGeo.computeVertexNormals();
 
-  // Planar Reflector beneath the water surface
+  // Planar Reflector at water level
   const reflector = new Reflector(new THREE.PlaneGeometry(90, 820), {
     clipBias: 0.003,
     textureWidth: 512,
@@ -36,7 +36,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     color: 0x5c89a8,
   });
   reflector.rotation.x = -Math.PI / 2;
-  reflector.position.set(148, WATER_LEVEL - 0.06, 0);
+  reflector.position.set(148, WATER_LEVEL, 0);
   reflector.userData.noCameraClip = true;
   group.add(reflector);
 
@@ -47,13 +47,22 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     roughness: 0.12,
     metalness: 0.35,
     transparent: true,
-    opacity: 0.66,
+    opacity: 0.58,
+    depthWrite: false,
   });
   const waterMesh = new THREE.Mesh(riverGeo, waterMat);
-  waterMesh.position.y = WATER_LEVEL;
+  waterMesh.position.y = WATER_LEVEL + 0.02;
   waterMesh.receiveShadow = true;
+  waterMesh.renderOrder = 1;
   waterMesh.userData.noCameraClip = true;
   group.add(waterMesh);
+
+  const origReflectorBeforeRender = reflector.onBeforeRender;
+  reflector.onBeforeRender = function (...args) {
+    waterMesh.visible = false;
+    origReflectorBeforeRender.apply(this, args);
+    waterMesh.visible = true;
+  };
 
   // 2. Arched Stone Bridge at z = 0 (x: 124..172)
   const bridgeGroup = new THREE.Group();
@@ -150,7 +159,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     new THREE.SphereGeometry(0.11, 10, 10),
     new THREE.MeshStandardMaterial({ color: '#ff4b4b', emissive: '#a81c1c', emissiveIntensity: 0.4 })
   );
-  bobber.position.set(0, -fishSpotY + WATER_LEVEL + 0.12, -3.6);
+  bobber.position.set(0, -fishSpotY - 0.8 + WATER_LEVEL + 0.08, -3.6);
   rodGroup.add(rodShaft, bobber);
   rodGroup.position.set(148, fishSpotY + 0.8, -2.6);
   rodGroup.visible = false;
@@ -191,17 +200,45 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   forestPath.receiveShadow = true;
   group.add(forestPath);
 
+  // Coordinates kept clear of tree trunks (herbs & rumor gems)
+  const herbCoords = [
+    [198, -14], [212, 24], [228, -42], [255, -18], [268, 42],
+    [234, 46], [286, -12], [292, 28], [206, -54], [262, -62],
+  ];
+  const rumorDefs = [
+    {
+      id: 'rumor_moonpetal',
+      title: 'Rumor: The Moonpetal Bloom',
+      reward: 'Moonpetal Brooch',
+      gold: 60,
+      x: 295,
+      z: -48,
+      color: '#b894ff',
+    },
+    {
+      id: 'rumor_goblet',
+      title: 'Rumor: Sunken Silver Goblet',
+      reward: 'Silverleaf Goblet',
+      gold: 70,
+      x: 174,
+      z: 30,
+      color: '#7ee8ff',
+    },
+  ];
+
   // 3. Dense Sunlit Elven Forest (Instanced Trunks + Multi-layered Canopies + Sunbeams + Ferns)
   const treeSpots = [];
   for (let i = 0; i < 420 && treeSpots.length < 185; i++) {
     const tx = 178 + r() * 185;
     const tz = (r() - 0.5) * 320;
-    // Keep clear of main path & Whispering Leaf Café (245, 18) & Elven homes
+    // Keep clear of main path, Whispering Leaf Café (245, 18), Elven homes, herbs & rumor gems
     if (Math.hypot(tx - 245, tz - 18) < 22) continue;
     if (Math.hypot(tx - 215, tz + 36) < 12) continue;
     if (Math.hypot(tx - 282, tz + 28) < 12) continue;
     if (Math.hypot(tx - 275, tz - 56) < 12) continue;
     if (Math.abs(tz) < 9 && tx < 245) continue;
+    if (herbCoords.some(([hx, hz]) => Math.hypot(tx - hx, tz - hz) < 3.5)) continue;
+    if (rumorDefs.some((rd) => Math.hypot(tx - rd.x, tz - rd.z) < 3.5)) continue;
     treeSpots.push({ x: tx, y: getHeightAt(tx, tz), z: tz, scale: 0.85 + r() * 0.75, rot: r() * Math.PI * 2 });
   }
 
@@ -283,10 +320,6 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   }
 
   // Gatherable Forest Herbs (10 glowing herb clusters in Silverleaf Woods)
-  const herbCoords = [
-    [198, -14], [212, 24], [228, -42], [255, -18], [268, 42],
-    [234, 46], [286, -12], [292, 28], [206, -54], [262, -62],
-  ];
   const herbLeafMat = new THREE.MeshStandardMaterial({ color: '#45a858', roughness: 0.7 });
   const herbFlowerMat = new THREE.MeshStandardMaterial({ color: '#9cf7d8', emissive: '#3cf0b8', emissiveIntensity: 0.7 });
   const herbNodes = herbCoords.map(([hx, hz]) => {
@@ -404,6 +437,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     const eLight = new THREE.PointLight('#9ef7c0', 0.65, 10, 1.5);
     eLight.position.set(0, 2.7, 0);
     eg.add(eLight);
+    env.registerNightLight(eLight, 1.4);
 
     group.add(eg);
     landmarks.push({ x: eh.x, z: eh.z, color: '#69c98a', size: 4 });
@@ -510,26 +544,6 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   cafe.add(servedMug);
 
   // Rumor Quests (unlocked by pub rumors!)
-  const rumorDefs = [
-    {
-      id: 'rumor_moonpetal',
-      title: 'Rumor: The Moonpetal Bloom',
-      reward: 'Moonpetal Brooch',
-      gold: 60,
-      x: 295,
-      z: -48,
-      color: '#b894ff',
-    },
-    {
-      id: 'rumor_goblet',
-      title: 'Rumor: Sunken Silver Goblet',
-      reward: 'Silverleaf Goblet',
-      gold: 70,
-      x: 174,
-      z: 30,
-      color: '#7ee8ff',
-    },
-  ];
   const rumorMeshes = rumorDefs.map((rd) => {
     const rg = new THREE.Group();
     const ry = getHeightAt(rd.x, rd.z) + 0.45;
@@ -573,6 +587,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   const cafeLight = new THREE.PointLight('#ffcf86', 1.8, 22, 1.4);
   cafeLight.position.set(0, 3.5, 0);
   cafe.add(cafeLight);
+  env.registerNightLight(cafeLight, 1.8);
 
   // Cooking Cauldron at The Whispering Leaf Café
   const cauldron = new THREE.Group();
@@ -587,6 +602,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   soup.position.y = 0.62;
   cauldron.add(pot, soup);
   group.add(cauldron);
+  physics.addBox(cafeX - 6.2 - 0.65, cafeY + 0.3, cafeZ - 2.5 - 0.65, cafeX - 6.2 + 0.65, cafeY + 1.4, cafeZ - 2.5 + 0.65);
 
   interactables.push({
     pos: cauldron.position,
@@ -658,7 +674,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     {
       name: 'Master Lirien',
       role: 'Elven Bartender',
-      line: 'Welcome to The Whispering Leaf, KAYE! Have a mug of starlight nectar on the house.',
+      line: 'Welcome to The Whispering Leaf, Jhanku! Have a mug of starlight nectar on the house.',
       x: cafeX,
       z: cafeZ - 5.6,
       rot: 0,
@@ -744,26 +760,22 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
 
         if (ed.role === 'Elven Bartender') {
           const rId = 'rumor_moonpetal';
-          const unlocked = saveState.quests.rumors.includes(rId);
-          if (!unlocked) {
-            saveState.quests.rumors.push(rId);
-            rumorMeshes[0].rg.visible = true;
-            rumorMeshes[0].item.active = true;
-            persistSaveState(saveState);
-            if (onProgressChange) onProgressChange();
-          }
+          const unlocked = Boolean(saveState?.quests?.rumors?.includes(rId));
           hud.openDialogue(
             ed.name,
             ed.role,
             unlocked
               ? ed.line
-              : `${ed.line} Word has it a rare Moonpetal Bloom just sprouted northeast in Silverleaf Woods!`,
+              : `${ed.line} Order a mug of Starlight Nectar and I will share a local rumor with you!`,
             null,
             {
               label: 'Order Starlight Nectar (Free)',
               onClick: () => {
                 servedMug.visible = true;
-                if (!saveState.quests.rumors.includes(rId)) {
+                if (!saveState.quests) saveState.quests = {};
+                if (!Array.isArray(saveState.quests.rumors)) saveState.quests.rumors = [];
+                const newlyUnlocked = !saveState.quests.rumors.includes(rId);
+                if (newlyUnlocked) {
                   saveState.quests.rumors.push(rId);
                   rumorMeshes[0].rg.visible = true;
                   rumorMeshes[0].item.active = true;
@@ -773,7 +785,9 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
                 hud.openDialogue(
                   ed.name,
                   'Elven Bartender · Drink Served',
-                  'Master Lirien slides a glowing mug of Starlight Nectar across the oak bar. New quest rumor added to your Journal (J)!'
+                  newlyUnlocked
+                    ? 'Master Lirien slides a glowing mug of Starlight Nectar across the oak bar. "Word has it a rare Moonpetal Bloom just sprouted northeast in Silverleaf Woods!" New quest rumor added to your Journal (J)!'
+                    : 'Master Lirien slides a fresh glowing mug of Starlight Nectar across the oak bar. "Enjoy your drink, Jhanku!"'
                 );
               },
             }
@@ -803,14 +817,21 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     return elf;
   });
 
-  // Fireflies in Silverleaf Elven Woods (glowing at dusk/night)
+  // Fireflies in Silverleaf Elven Woods (glowing at dusk/night, excluding café & elven home interiors)
   const ffCount = 160;
   const ffGeo = new THREE.BufferGeometry();
   const ffPos = new Float32Array(ffCount * 3);
   const ffBase = [];
   for (let i = 0; i < ffCount; i++) {
-    const fx = 185 + r() * 165;
-    const fz = (r() - 0.5) * 250;
+    let fx = 185 + r() * 165;
+    let fz = (r() - 0.5) * 250;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const inCafe = Math.abs(fx - cafeX) < 9.5 && Math.abs(fz - cafeZ) < 8.5;
+      const inElvenHome = elvenHomes.some((eh) => Math.hypot(fx - eh.x, fz - eh.z) < 5.5);
+      if (!inCafe && !inElvenHome) break;
+      fx = 185 + r() * 165;
+      fz = (r() - 0.5) * 250;
+    }
     const fy = getHeightAt(fx, fz) + 1.2 + r() * 2.8;
     ffPos[i * 3] = fx;
     ffPos[i * 3 + 1] = fy;
@@ -844,7 +865,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
         activeFishing = null;
       } else {
         fishingTimer -= dt;
-        bobber.position.y = -fishSpotY + WATER_LEVEL + 0.12 + Math.sin(time * 14) * 0.08;
+        bobber.position.y = -fishSpotY - 0.8 + WATER_LEVEL + 0.08 + Math.sin(time * 14) * 0.08;
         if (fishingTimer <= 0) {
           fishingTimer = 0;
           rodGroup.visible = false;
@@ -869,8 +890,8 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
       }
     }
 
-    // Forest fireflies at dusk & night
-    const showFireflies = env.isNight() || env.timeOfDay >= 17.5 || env.timeOfDay <= 6.5;
+    // Forest fireflies at dusk & night (fade out in rain)
+    const showFireflies = (env.isNight() || env.timeOfDay >= 17.5 || env.timeOfDay <= 6.5) && env.weather !== 'rainy';
     ffMat.opacity = THREE.MathUtils.damp(ffMat.opacity, showFireflies ? 0.92 : 0.0, 3, dt);
     if (ffMat.opacity > 0.02) {
       const fpos = fireflies.geometry.attributes.position;

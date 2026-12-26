@@ -194,7 +194,36 @@ function createLostItemMesh(index) {
   return g;
 }
 
+function isBlockedFootprint(x, z, housesMeta) {
+  if (Math.hypot(x, z) < 5.2) return true; // Central town fountain
+  if (Math.hypot(x - 10.5, z - 27.5) < 5.8) return true; // Jhanku's House
+  for (const h of housesMeta) {
+    if (h.w && h.d && h.x !== undefined) {
+      const dx = x - h.x;
+      const dz = z - h.z;
+      const c = Math.cos(h.rot || 0);
+      const s = Math.sin(h.rot || 0);
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      if (Math.abs(lx) < h.w / 2 + 1.0 && Math.abs(lz) < h.d / 2 + 1.0) return true;
+    } else if (h.insidePos && Math.hypot(x - h.insidePos.x, z - h.insidePos.z) < 6.0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getNpcGroundY(physics, x, z, currentY) {
+  return physics ? physics.getGroundY(x, z, currentY + 0.5, 0.9) : getHeightAt(x, z);
+}
+
 export function createBobCat(scene, housesMeta, interactables, landmarks, saveState, onQuestChange, physics = null) {
+  saveState = saveState || {};
+  saveState.quests = saveState.quests || {};
+  saveState.inventory = saveState.inventory || {};
+  if (!Array.isArray(saveState.quests.completed)) saveState.quests.completed = [];
+  if (!Array.isArray(saveState.inventory.keepsakes)) saveState.inventory.keepsakes = [];
+
   const root = new THREE.Group();
   const furMat = new THREE.MeshStandardMaterial({ color: '#e59245', roughness: 0.78 });
   const bellyMat = new THREE.MeshStandardMaterial({ color: '#fff3e2', roughness: 0.8 });
@@ -248,7 +277,8 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
     }
   }
 
-  root.position.set(6, getHeightAt(6, 12), 12);
+  const bobY0 = getNpcGroundY(physics, 6, 12, getHeightAt(6, 12));
+  root.position.set(6, bobY0, 12);
   scene.add(root);
   landmarks.push({ x: 6, z: 12, color: '#ff9d3b', size: 4 });
 
@@ -267,6 +297,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       active: false,
       onInteract: (_player, hud) => {
         if (!itemInteract.active) return;
+        saveState.quests = saveState.quests || {};
         saveState.quests.bobFoundItem = true;
         mesh.visible = false;
         itemInteract.active = false;
@@ -280,8 +311,9 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
   });
 
   function syncQuestMeshes() {
-    const stage = saveState.quests.bobStage;
-    const active = saveState.quests.bobActive && !saveState.quests.bobFoundItem;
+    const quests = saveState?.quests || {};
+    const stage = quests.bobStage || 0;
+    const active = Boolean(quests.bobActive) && !quests.bobFoundItem;
     lostItems.forEach((li, idx) => {
       const show = active && idx === stage;
       li.mesh.visible = show;
@@ -296,7 +328,11 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
     label: 'Talk to Bob',
     onInteract: (_player, hud) => {
       state.restTimer = 2.5;
-      const stage = saveState.quests.bobStage;
+      saveState.quests = saveState.quests || {};
+      if (!Array.isArray(saveState.quests.completed)) saveState.quests.completed = [];
+      saveState.inventory = saveState.inventory || {};
+      if (!Array.isArray(saveState.inventory.keepsakes)) saveState.inventory.keepsakes = [];
+      const stage = saveState.quests.bobStage || 0;
       if (stage >= BOB_QUESTS.length) {
         hud.openDialogue('Bob', 'Town Cat', 'Hello, darling! You found every single lost treasure in Oakhaven!');
         return;
@@ -321,15 +357,15 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
           `Hello, darling! Follow me to the ${q.itemName}—it is glinting nearby!`
         );
       } else {
-        // Complete quest & reward KAYE!
-        saveState.gold += q.gold;
+        // Complete quest & reward Jhanku!
+        saveState.gold = (saveState.gold || 0) + q.gold;
         if (!saveState.quests.completed.includes(q.title)) {
           saveState.quests.completed.push(q.title);
         }
         if (!saveState.inventory.keepsakes.includes(q.rewardName)) {
           saveState.inventory.keepsakes.push(q.rewardName);
         }
-        saveState.quests.bobStage += 1;
+        saveState.quests.bobStage = stage + 1;
         saveState.quests.bobActive = false;
         saveState.quests.bobFoundItem = false;
         persistSaveState(saveState);
@@ -349,14 +385,71 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
     target: new THREE.Vector3(16, 2, 16),
     restTimer: 0,
     phase: 0,
+    stuckTimer: 0,
+    steerTimer: 0,
+    steerDir: 1,
+    lastCheckPos: root.position.clone(),
   };
+
+  function dampLegsToZero(dt) {
+    for (let i = 0; i < 4; i++) {
+      legs[i].rotation.x = THREE.MathUtils.damp(legs[i].rotation.x, 0, 10, dt);
+    }
+  }
 
   function pickNextSpot() {
     if (housesMeta.length > 0 && Math.random() < 0.65) {
       const h = housesMeta[Math.floor(Math.random() * housesMeta.length)];
-      state.target.copy(h.doorPos).add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3));
+      state.target.copy(h.doorPos).add(new THREE.Vector3((Math.random() - 0.5) * 2.4, 0, (Math.random() - 0.5) * 2.4));
     } else {
-      state.target.set((Math.random() - 0.5) * 60, 2, (Math.random() - 0.5) * 50);
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const tx = (Math.random() - 0.5) * 60;
+        const tz = (Math.random() - 0.5) * 50;
+        if (!isBlockedFootprint(tx, tz, housesMeta)) {
+          state.target.set(tx, 2, tz);
+          return;
+        }
+      }
+      state.target.set(8, 2, 12);
+    }
+  }
+
+  function stepToward(tx, tz, speed, dt, isGuiding) {
+    const dx = tx - root.position.x;
+    const dz = tz - root.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.001) return;
+
+    let mx = dx / dist;
+    let mz = dz / dist;
+    if (state.steerTimer > 0) {
+      state.steerTimer -= dt;
+      // Blend tangential steering around blocking walls/fountains
+      const sx = -mz * state.steerDir;
+      const sz = mx * state.steerDir;
+      mx = mx * 0.35 + sx * 0.93;
+      mz = mz * 0.35 + sz * 0.93;
+      const mLen = Math.hypot(mx, mz) || 1;
+      mx /= mLen;
+      mz /= mLen;
+    }
+
+    root.position.x += mx * speed * dt;
+    root.position.z += mz * speed * dt;
+    if (physics) physics.resolveHorizontal(root.position, 0.25, 0.5);
+    root.position.y = getNpcGroundY(physics, root.position.x, root.position.z, root.position.y);
+    root.rotation.y = Math.atan2(mx, mz);
+
+    state.stuckTimer += dt;
+    if (state.stuckTimer >= 1.5) {
+      const moved = Math.hypot(root.position.x - state.lastCheckPos.x, root.position.z - state.lastCheckPos.z);
+      if (moved < 0.15) {
+        state.steerDir *= -1;
+        state.steerTimer = 1.4;
+        if (!isGuiding) pickNextSpot();
+      }
+      state.stuckTimer = 0;
+      state.lastCheckPos.copy(root.position);
     }
   }
 
@@ -373,8 +466,9 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
     }
 
     // Guiding mode: Bob leads KAYE to the active lost item, waiting if she falls behind!
-    const stage = saveState.quests.bobStage;
-    if (saveState.quests.bobActive && !saveState.quests.bobFoundItem && stage < BOB_QUESTS.length) {
+    const quests = saveState?.quests || {};
+    const stage = quests.bobStage || 0;
+    if (quests.bobActive && !quests.bobFoundItem && stage < BOB_QUESTS.length) {
       const q = BOB_QUESTS[stage];
       const itemDist = Math.hypot(q.x - root.position.x, q.z - root.position.z);
       const playerDist = playerPos ? root.position.distanceTo(playerPos) : 0;
@@ -383,6 +477,9 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
         // Arrived beside lost item — sit and look toward KAYE
         body.position.y = THREE.MathUtils.damp(body.position.y, 0.18, 8, dt);
         head.position.y = THREE.MathUtils.damp(head.position.y, 0.30, 8, dt);
+        dampLegsToZero(dt);
+        state.stuckTimer = 0;
+        state.lastCheckPos.copy(root.position);
         if (playerPos) {
           root.rotation.y = Math.atan2(playerPos.x - root.position.x, playerPos.z - root.position.z);
         }
@@ -393,6 +490,9 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
         // Wait for KAYE and look back at her
         body.position.y = THREE.MathUtils.damp(body.position.y, 0.22, 8, dt);
         head.position.y = THREE.MathUtils.damp(head.position.y, 0.36, 8, dt);
+        dampLegsToZero(dt);
+        state.stuckTimer = 0;
+        state.lastCheckPos.copy(root.position);
         root.rotation.y = Math.atan2(playerPos.x - root.position.x, playerPos.z - root.position.z);
         return;
       }
@@ -400,14 +500,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       // Trot toward lost item
       body.position.y = THREE.MathUtils.damp(body.position.y, 0.28, 8, dt);
       head.position.y = THREE.MathUtils.damp(head.position.y, 0.4, 8, dt);
-      const dx = q.x - root.position.x;
-      const dz = q.z - root.position.z;
-      const speed = 3.6;
-      root.position.x += (dx / itemDist) * speed * dt;
-      root.position.z += (dz / itemDist) * speed * dt;
-      if (physics) physics.resolveHorizontal(root.position, 0.25, 0.5);
-      root.position.y = getHeightAt(root.position.x, root.position.z);
-      root.rotation.y = Math.atan2(dx, dz);
+      stepToward(q.x, q.z, 3.6, dt, true);
       const sw = Math.sin(state.phase * 12) * 0.45;
       legs[0].rotation.x = sw;
       legs[1].rotation.x = -sw;
@@ -422,6 +515,9 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       root.rotation.y = Math.atan2(dx, dz);
       body.position.y = THREE.MathUtils.damp(body.position.y, 0.18, 8, dt);
       head.position.y = THREE.MathUtils.damp(head.position.y, 0.30, 8, dt);
+      dampLegsToZero(dt);
+      state.stuckTimer = 0;
+      state.lastCheckPos.copy(root.position);
       return;
     }
 
@@ -429,6 +525,9 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       state.restTimer -= dt;
       body.position.y = THREE.MathUtils.damp(body.position.y, 0.16, 8, dt);
       head.position.y = THREE.MathUtils.damp(head.position.y, 0.28, 8, dt);
+      dampLegsToZero(dt);
+      state.stuckTimer = 0;
+      state.lastCheckPos.copy(root.position);
       return;
     }
 
@@ -440,14 +539,11 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
     const dist = Math.hypot(dx, dz);
     if (dist < 0.8) {
       state.restTimer = 4 + Math.random() * 5; // rest beside houses
+      state.stuckTimer = 0;
+      state.lastCheckPos.copy(root.position);
       pickNextSpot();
     } else {
-      const speed = 2.1;
-      root.position.x += (dx / dist) * speed * dt;
-      root.position.z += (dz / dist) * speed * dt;
-      if (physics) physics.resolveHorizontal(root.position, 0.25, 0.5);
-      root.position.y = getHeightAt(root.position.x, root.position.z);
-      root.rotation.y = Math.atan2(dx, dz);
+      stepToward(state.target.x, state.target.z, 2.1, dt, false);
       const sw = Math.sin(state.phase * 10) * 0.4;
       legs[0].rotation.x = sw;
       legs[1].rotation.x = -sw;
@@ -473,12 +569,19 @@ const GIFT_BY_NPC = {
 };
 
 export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables, saveState, onProgressChange, physics = null) {
+  saveState = saveState || {};
+  saveState.friendship = saveState.friendship || {};
+  saveState.quests = saveState.quests || {};
+  saveState.inventory = saveState.inventory || {};
+  if (!Array.isArray(saveState.quests.completed)) saveState.quests.completed = [];
+  if (!Array.isArray(saveState.inventory.keepsakes)) saveState.inventory.keepsakes = [];
+
   const npcs = [];
   const names = [
     ['Alden', 'Town Baker', 'Fresh honey loaves just came out of the oven!'],
     ['Clara', 'Herbalist', 'The river mist keeps our town gardens blooming all year.'],
     ['Bram', 'Blacksmith', 'Forged a new gate hinge for the Citadel yesterday.'],
-    ['Mirelle', 'Seamstress', 'What a lovely cloak you wear, KAYE!'],
+    ['Mirelle', 'Seamstress', 'What a lovely cloak you wear, Jhanku!'],
     ['Rowan', 'Bookbinder', 'Have you visited the Whispering Leaf Café across the bridge?'],
     ['Talia', 'Florist', 'Watch out for Bob the cat—he loves napping by the doorways.'],
     ['Garrick', 'Mason', 'Every stone in this square has stood for three centuries.'],
@@ -489,6 +592,17 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
 
   const palette = ['#8f3a3a', '#35668c', '#4b7a47', '#8c6932', '#6b4785'];
 
+  function pickOutdoorPoint(rangeX = 60, rangeZ = 50) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const px = (Math.random() - 0.5) * rangeX;
+      const pz = (Math.random() - 0.5) * rangeZ;
+      if (!isBlockedFootprint(px, pz, housesMeta)) {
+        return { x: px, z: pz };
+      }
+    }
+    return { x: 0, z: 10 };
+  }
+
   names.forEach(([name, role, line], i) => {
     const rig = createHumanNPCMesh({
       tunicColor: palette[i % palette.length],
@@ -498,25 +612,37 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       hasApron: i % 4 === 0,
     });
 
-    const startX = (Math.random() - 0.5) * 60;
-    const startZ = (Math.random() - 0.5) * 50;
+    const spawn = pickOutdoorPoint(60, 50);
+    const startX = spawn.x;
+    const startZ = spawn.z;
     const home = housesMeta.length > 0
       ? housesMeta[i % housesMeta.length]
       : { name: 'Oakhaven Cottage', insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ), doorPos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
-    rig.root.position.set(startX, getHeightAt(startX, startZ), startZ);
-    if (physics) physics.resolveHorizontal(rig.root.position, 0.35, 1.6);
+    const startY = getNpcGroundY(physics, startX, startZ, getHeightAt(startX, startZ));
+    rig.root.position.set(startX, startY, startZ);
+    if (physics) {
+      physics.resolveHorizontal(rig.root.position, 0.35, 1.6);
+      rig.root.position.y = getNpcGroundY(physics, rig.root.position.x, rig.root.position.z, rig.root.position.y);
+    }
     scene.add(rig.root);
 
+    const initTarget = pickOutdoorPoint(76, 64);
     const npc = {
       rig,
       name,
       role,
       line,
       home,
-      target: new THREE.Vector3(startX, 2, startZ),
+      target: new THREE.Vector3(initTarget.x, 2, initTarget.z),
       waitTimer: Math.random() * 4,
       bowTimer: 0,
       phase: Math.random() * 10,
+      stuckTimer: 0,
+      steerTimer: 0,
+      steerDir: i % 2 === 0 ? 1 : -1,
+      indoorStage: 'door',
+      wasIndoors: false,
+      lastCheckPos: rig.root.position.clone(),
     };
     npcs.push(npc);
 
@@ -530,8 +656,15 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         const dz = player.pos.z - rig.root.position.z;
         rig.root.rotation.y = Math.atan2(dx, dz);
 
+        saveState.friendship = saveState.friendship || {};
+        saveState.quests = saveState.quests || {};
+        saveState.inventory = saveState.inventory || {};
+        if (!Array.isArray(saveState.quests.completed)) saveState.quests.completed = [];
+        if (!Array.isArray(saveState.inventory.keepsakes)) saveState.inventory.keepsakes = [];
+
         const f = saveState.friendship[name] || { points: 0, gifted: false, invited: false };
-        const questBonus = (saveState.quests.completed?.length || 0) > 0 && !f.helpedAck ? 1 : 0;
+        f.points = f.points || 0;
+        const questBonus = saveState.quests.completed.length > 0 && !f.helpedAck ? 1 : 0;
         if (questBonus) f.helpedAck = true;
         f.points += 1 + questBonus;
         saveState.friendship[name] = f;
@@ -539,21 +672,21 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         let msg = line;
         let actionBtn = null;
 
-        if (f.points === 1) {
+        if (f.points <= 1 + questBonus) {
           msg = questBonus
-            ? `Word travels fast, KAYE! Thank you for helping around town. ${line}`
-            : `${line} It is a pleasure to meet you, KAYE!`;
+            ? `Word travels fast, Jhanku! Thank you for helping around town. ${line}`
+            : `${line} It is a pleasure to meet you, Jhanku!`;
         } else if (f.points >= 2 && !f.gifted) {
           const gift = GIFT_BY_NPC[name] || 'Town Keepsake';
           f.gifted = true;
-          saveState.gold += 15;
+          saveState.gold = (saveState.gold || 0) + 15;
           if (!saveState.inventory.keepsakes.includes(gift)) {
             saveState.inventory.keepsakes.push(gift);
           }
-          msg = `Good to see you again, my friend KAYE! Please take this gift: ${gift} (+15g).`;
+          msg = `Good to see you again, my friend Jhanku! Please take this gift: ${gift} (+15g).`;
         } else if (f.points >= 3) {
           f.invited = true;
-          msg = `You are always welcome here, dear friend KAYE! Please, come visit me inside ${home.name} anytime.`;
+          msg = `You are always welcome here, dear friend Jhanku! Please, come visit me inside ${home.name} anytime.`;
           actionBtn = {
             label: `Visit ${home.name}`,
             onClick: () => {
@@ -563,7 +696,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
             },
           };
         } else {
-          msg = `Lovely to see you again, KAYE! ${line}`;
+          msg = `Lovely to see you again, Jhanku! ${line}`;
         }
 
         persistSaveState(saveState);
@@ -598,6 +731,13 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
     pigeons.push({ pg, hd, wingL, wingR, phase: Math.random() * 10 });
   }
 
+  function dampLimbsToZero(rig, dt) {
+    rig.legL.rotation.x = THREE.MathUtils.damp(rig.legL.rotation.x, 0, 10, dt);
+    rig.legR.rotation.x = THREE.MathUtils.damp(rig.legR.rotation.x, 0, 10, dt);
+    rig.armL.rotation.x = THREE.MathUtils.damp(rig.armL.rotation.x, 0, 10, dt);
+    rig.armR.rotation.x = THREE.MathUtils.damp(rig.armR.rotation.x, 0, 10, dt);
+  }
+
   function update(dt, playerPos = null) {
     const goIndoors = env.isNight() || env.weather === 'rainy';
     for (const n of npcs) {
@@ -605,8 +745,9 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       if (n.bowTimer > 0) {
         n.bowTimer -= dt;
         n.rig.spine.rotation.x = THREE.MathUtils.damp(n.rig.spine.rotation.x, 0.55, 10, dt);
-        n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
-        n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
+        dampLimbsToZero(n.rig, dt);
+        n.stuckTimer = 0;
+        n.lastCheckPos.copy(n.rig.root.position);
         continue;
       }
       n.rig.spine.rotation.x = THREE.MathUtils.damp(n.rig.spine.rotation.x, 0, 10, dt);
@@ -615,45 +756,103 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         const dx = playerPos.x - n.rig.root.position.x;
         const dz = playerPos.z - n.rig.root.position.z;
         n.rig.root.rotation.y = Math.atan2(dx, dz);
-        n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
-        n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
+        dampLimbsToZero(n.rig, dt);
+        n.stuckTimer = 0;
+        n.lastCheckPos.copy(n.rig.root.position);
         continue;
       }
 
       if (goIndoors) {
-        n.target.copy(n.home.insidePos);
-      } else if (n.waitTimer > 0) {
-        n.waitTimer -= dt;
-        n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
-        n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
-        continue;
+        if (!n.wasIndoors) {
+          n.wasIndoors = true;
+          const distInside = Math.hypot(n.home.insidePos.x - n.rig.root.position.x, n.home.insidePos.z - n.rig.root.position.z);
+          n.indoorStage = distInside < 3.4 ? 'inside' : 'door';
+        }
+        if (n.indoorStage === 'door') {
+          const distDoor = Math.hypot(n.home.doorPos.x - n.rig.root.position.x, n.home.doorPos.z - n.rig.root.position.z);
+          if (distDoor < 1.2) n.indoorStage = 'inside';
+        }
+        n.target.copy(n.indoorStage === 'door' ? n.home.doorPos : n.home.insidePos);
+      } else {
+        if (n.wasIndoors) {
+          n.wasIndoors = false;
+          n.indoorStage = 'door';
+          const distInside = Math.hypot(n.home.insidePos.x - n.rig.root.position.x, n.home.insidePos.z - n.rig.root.position.z);
+          if (distInside < 3.6) {
+            n.target.copy(n.home.doorPos);
+            n.waitTimer = 0;
+          }
+        }
+        if (n.waitTimer > 0) {
+          n.waitTimer -= dt;
+          dampLimbsToZero(n.rig, dt);
+          n.stuckTimer = 0;
+          n.lastCheckPos.copy(n.rig.root.position);
+          continue;
+        }
       }
 
       const dx = n.target.x - n.rig.root.position.x;
       const dz = n.target.z - n.rig.root.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist < 0.7) {
+        n.stuckTimer = 0;
+        n.lastCheckPos.copy(n.rig.root.position);
         if (!goIndoors) {
           n.waitTimer = 3 + Math.random() * 5;
-          n.target.set((Math.random() - 0.5) * 76, 2, (Math.random() - 0.5) * 64);
+          const nextPt = pickOutdoorPoint(76, 64);
+          n.target.set(nextPt.x, 2, nextPt.z);
+        } else if (n.indoorStage === 'door') {
+          n.indoorStage = 'inside';
+          n.target.copy(n.home.insidePos);
         } else {
-          n.rig.legL.rotation.x = THREE.MathUtils.damp(n.rig.legL.rotation.x, 0, 10, dt);
-          n.rig.legR.rotation.x = THREE.MathUtils.damp(n.rig.legR.rotation.x, 0, 10, dt);
-          n.rig.armL.rotation.x = THREE.MathUtils.damp(n.rig.armL.rotation.x, 0, 10, dt);
-          n.rig.armR.rotation.x = THREE.MathUtils.damp(n.rig.armR.rotation.x, 0, 10, dt);
+          dampLimbsToZero(n.rig, dt);
         }
       } else {
         const spd = goIndoors ? 3.2 : 2.0;
-        n.rig.root.position.x += (dx / dist) * spd * dt;
-        n.rig.root.position.z += (dz / dist) * spd * dt;
+        let mx = dx / dist;
+        let mz = dz / dist;
+        if (n.steerTimer > 0) {
+          n.steerTimer -= dt;
+          const sx = -mz * n.steerDir;
+          const sz = mx * n.steerDir;
+          mx = mx * 0.35 + sx * 0.93;
+          mz = mz * 0.35 + sz * 0.93;
+          const mLen = Math.hypot(mx, mz) || 1;
+          mx /= mLen;
+          mz /= mLen;
+        }
+        n.rig.root.position.x += mx * spd * dt;
+        n.rig.root.position.z += mz * spd * dt;
         if (physics) physics.resolveHorizontal(n.rig.root.position, 0.35, 1.6);
-        n.rig.root.position.y = getHeightAt(n.rig.root.position.x, n.rig.root.position.z);
-        n.rig.root.rotation.y = Math.atan2(dx, dz);
+        n.rig.root.position.y = getNpcGroundY(physics, n.rig.root.position.x, n.rig.root.position.z, n.rig.root.position.y);
+        n.rig.root.rotation.y = Math.atan2(mx, mz);
         const sw = Math.sin(n.phase * 6.5) * 0.45;
         n.rig.legL.rotation.x = sw;
         n.rig.legR.rotation.x = -sw;
         n.rig.armL.rotation.x = -sw * 0.6;
         n.rig.armR.rotation.x = sw * 0.6;
+
+        n.stuckTimer += dt;
+        if (n.stuckTimer >= 1.5) {
+          const moved = Math.hypot(n.rig.root.position.x - n.lastCheckPos.x, n.rig.root.position.z - n.lastCheckPos.z);
+          if (moved < 0.15) {
+            if (goIndoors && n.indoorStage === 'inside') {
+              // Step through closed shop doorway when heading inside for the night
+              n.rig.root.position.copy(n.home.insidePos);
+            } else if (goIndoors) {
+              n.steerDir *= -1;
+              n.steerTimer = 1.5;
+            } else {
+              n.steerDir *= -1;
+              n.steerTimer = 1.0;
+              const nextPt = pickOutdoorPoint(76, 64);
+              n.target.set(nextPt.x, 2, nextPt.z);
+            }
+          }
+          n.stuckTimer = 0;
+          n.lastCheckPos.copy(n.rig.root.position);
+        }
       }
     }
 

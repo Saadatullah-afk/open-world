@@ -10,7 +10,7 @@ import { PhysicsWorld } from './world/physics.js';
 import { ThirdPersonCamera } from './world/camera.js';
 import { EnvironmentSystem } from './world/environment.js';
 import { loadSaveState, persistSaveState } from './world/saveState.js';
-import { createKayeCharacter } from './assets/characterKay.js';
+import { createJhankuCharacter } from './assets/characterKay.js';
 import { createMedievalTown } from './assets/town.js';
 import { createBobCat, createTownspeopleAndPigeons } from './assets/npcs.js';
 import { createRiverBridgeAndForest } from './assets/nature.js';
@@ -51,7 +51,7 @@ const camCtrl = new ThirdPersonCamera(camera, renderer.domElement);
 const hud = new HudSystem(root, env);
 const saveState = loadSaveState();
 
-let kaye = null;
+let jhanku = null;
 let town = null;
 function refreshQuestUI() {
   const names = ["Mayor's Brass Compass", "Baker's Silver Whisk", "Scribe's Starlight Quill"];
@@ -63,10 +63,10 @@ function refreshQuestUI() {
     else obj = `Return ${names[s]} to Bob (E)`;
   }
   hud.updateQuestUI(saveState, obj);
-  if (kaye) kaye.setOutfit(saveState.outfits.equipped || 'adventurer');
+  if (jhanku) jhanku.setOutfit(saveState.outfits.equipped || 'adventurer');
   if (town && town.syncHouseDecor) town.syncHouseDecor();
   hud.updateHouseUI(saveState, (itemId) => {
-    const arr = saveState.kayeHouse.placed;
+    const arr = saveState.jhankuHouse.placed;
     const idx = arr.indexOf(itemId);
     if (idx >= 0) arr.splice(idx, 1);
     else arr.push(itemId);
@@ -116,6 +116,26 @@ const mountains = createSnowyMountainsAndDragon(scene, texLib, physics, landmark
 });
 cameraColliders.push(mountains.group);
 
+function findSafeDismountPos(originPos, yaw, dist = 1.6) {
+  const angles = [yaw + Math.PI / 2, yaw - Math.PI / 2, yaw + Math.PI, yaw, 0, Math.PI / 2, -Math.PI / 2, Math.PI];
+  for (const ang of angles) {
+    const cand = new THREE.Vector3(
+      originPos.x + Math.sin(ang) * dist,
+      originPos.y,
+      originPos.z + Math.cos(ang) * dist
+    );
+    const before = cand.clone();
+    physics.resolveHorizontal(cand, 0.45, 1.65);
+    if (cand.distanceTo(before) < 0.25) {
+      cand.y = physics.getGroundY(cand.x, cand.z, originPos.y + 1.5, 1.5);
+      return cand;
+    }
+  }
+  const fallback = originPos.clone();
+  fallback.y = physics.getGroundY(fallback.x, fallback.z, originPos.y + 1.5, 1.5);
+  return fallback;
+}
+
 // Feature 8: Rideable Royal Mount
 const mount = createMount(scene, landmarks, interactables);
 let mountVelY = 0;
@@ -131,23 +151,22 @@ const mountInteract = {
     pl.sitTarget = null;
     if (!pl.ridingMount) {
       mountVelY = pl.velY;
-      pl.pos.x += 1.4;
-      physics.resolveHorizontal(pl.pos, 0.42, 1.65);
+      pl.pos.copy(findSafeDismountPos(mount.pos, pl.yaw, 1.4));
     }
   },
 };
 interactables.push(mountInteract);
 
-// Playable Heroine: Kareema ("KAYE")
-kaye = createKayeCharacter();
+// Playable Heroine: Kareema ("Jhanku")
+jhanku = createJhankuCharacter();
 refreshQuestUI();
 const startY = getHeightAt(0, 14);
-kaye.root.position.set(0, startY, 14);
-scene.add(kaye.root);
+jhanku.root.position.set(0, startY, 14);
+scene.add(jhanku.root);
 
 // Player State
 const player = {
-  pos: kaye.root.position,
+  pos: jhanku.root.position,
   velY: 0,
   yaw: Math.PI,
   speed: 0,
@@ -178,18 +197,22 @@ hud.onPhotoSnap = () => {
   const dataUrl = renderer.domElement.toDataURL('image/png');
   const a = document.createElement('a');
   a.href = dataUrl;
-  a.download = `kaye-realm-${Date.now()}.png`;
+  a.download = `jhanku-realm-${Date.now()}.png`;
   a.click();
-  hud.openDialogue('Photo Mode', 'Screenshot Saved', 'Saved crisp screenshot PNG to your Downloads folder!');
+  hud.showPhotoToast('Screenshot saved!');
 };
 
 // Input State
 const keys = {};
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+});
 window.addEventListener('keydown', (e) => {
+  if (hud.isStartOpen()) return;
   const code = e.code;
   if (code === 'Tab') {
     e.preventDefault();
-    if (!hud.photoMode) hud.toggleMap();
+    if (!hud.photoMode && !hud.dialogueOpen) hud.toggleMap();
     return;
   }
   if (code === 'Escape') {
@@ -200,6 +223,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   keys[code] = true;
+  if (e.repeat) return;
 
   if (hud.dialogueOpen) {
     if (code === 'KeyE' || code === 'Space' || code === 'Enter') {
@@ -230,6 +254,7 @@ window.addEventListener('keydown', (e) => {
     hud.toggleHouseDecor();
     return;
   }
+  if (hud.mapOpen || hud.isAnyModalOpen()) return;
   if (code === 'KeyR') {
     if (player.ridingDragon) return;
     if (player.ridingMount) {
@@ -237,9 +262,8 @@ window.addEventListener('keydown', (e) => {
     } else if (player.pos.distanceTo(mount.pos) < 3.6) {
       mountInteract.onInteract(player);
     } else if (player.pos.distanceTo(mount.pos) < 18) {
-      mount.pos.copy(player.pos).add(new THREE.Vector3(1.5, 0, 0));
-      physics.resolveHorizontal(mount.pos, 0.72, 2.0);
-      mount.pos.y = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y + 2, 1.5);
+      const targetPos = findSafeDismountPos(player.pos, player.yaw, 1.8);
+      mount.pos.copy(targetPos);
       mountVelY = 0;
     }
     return;
@@ -325,15 +349,35 @@ function getNearestInteractable() {
   return best;
 }
 
+function isPlayerSheltered(pos) {
+  for (const h of town.housesMeta) {
+    const dx = pos.x - h.x;
+    const dz = pos.z - h.z;
+    const c = Math.cos(-h.rot);
+    const s = Math.sin(-h.rot);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    if (Math.abs(lx) < h.w * 0.5 && Math.abs(lz) < h.d * 0.5) return true;
+  }
+  if (Math.hypot(pos.x - 10.5, pos.z - 27.5) < 4.2) return true; // Jhanku's cottage
+  if (Math.abs(pos.x) < 22 && pos.z < -200 && pos.z > -286 && pos.y < 26) return true; // Keep interior
+  if (Math.hypot(pos.x - 245, pos.z - 18) < 8.5) return true; // Whispering Leaf Café
+  if (Math.hypot(pos.x - 215, pos.z + 36) < 4.0 || Math.hypot(pos.x - 282, pos.z + 28) < 4.0 || Math.hypot(pos.x - 275, pos.z - 56) < 4.0) return true;
+  return false;
+}
+
 function handleInteract() {
   if (player.ridingDragon) {
+    const dPos = mountains.dragon.position;
+    const groundAtDragon = physics.getGroundY(dPos.x, dPos.z, dPos.y + 2, 1.5);
+    if (dPos.y > groundAtDragon + 8.0) {
+      hud.openDialogue('Frostwing', 'In Flight', 'Descend closer to the ground (hold C) before dismounting!');
+      return;
+    }
     player.ridingDragon = false;
     player.sit = false;
     mountains.setFlyingState(false);
-    const gy = physics.getGroundY(mountains.dragon.position.x + 5, mountains.dragon.position.z, mountains.dragon.position.y + 4, 2);
-    player.pos.set(mountains.dragon.position.x + 5, gy, mountains.dragon.position.z);
-    physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
-    player.pos.y = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y + 1, 2);
+    player.pos.copy(findSafeDismountPos(dPos, player.yaw, 4.2));
     player.velY = 0;
     return;
   }
@@ -379,9 +423,10 @@ function animate() {
       if (keys['KeyD']) mx += 1;
       if (keys['Space']) my += 1;
       if (keys['KeyC']) my -= 1;
-      photoCam.pos.x += (mx * cosY + mz * sinY) * fSpeed * dt;
-      photoCam.pos.z += (-mx * sinY + mz * cosY) * fSpeed * dt;
-      photoCam.pos.y += my * fSpeed * dt;
+      photoCam.pos.x = THREE.MathUtils.clamp(photoCam.pos.x + (mx * cosY + mz * sinY) * fSpeed * dt, -395, 395);
+      photoCam.pos.z = THREE.MathUtils.clamp(photoCam.pos.z + (-mx * sinY + mz * cosY) * fSpeed * dt, -395, 395);
+      const minPhotoY = physics.getGroundY(photoCam.pos.x, photoCam.pos.z, photoCam.pos.y, 1.0) + 0.5;
+      photoCam.pos.y = THREE.MathUtils.clamp(photoCam.pos.y + my * fSpeed * dt, minPhotoY, 340);
     }
     const lookDir = new THREE.Vector3(
       -Math.sin(camCtrl.yaw) * Math.cos(camCtrl.pitch),
@@ -390,6 +435,8 @@ function animate() {
     );
     photoCam.look.copy(photoCam.pos).add(lookDir);
     camCtrl.update(dt, player.pos, cameraColliders, null, { pos: photoCam.pos, look: photoCam.look });
+    env.update(0, player.pos, isPlayerSheltered(player.pos));
+    hud.update(player.pos, camCtrl.yaw, getLocationInfo(player.pos.x, player.pos.z, player.pos.y), 'Photo Mode', landmarks);
     composer.render();
     return;
   }
@@ -397,7 +444,7 @@ function animate() {
   // Movement input
   let moveX = 0;
   let moveZ = 0;
-  if (!hud.dialogueOpen && !hud.mapOpen && !hud.isAnyModalOpen()) {
+  if (!hud.isStartOpen() && !hud.dialogueOpen && !hud.mapOpen && !hud.isAnyModalOpen()) {
     if (keys['KeyW']) moveZ -= 1;
     if (keys['KeyS']) moveZ += 1;
     if (keys['KeyA']) moveX -= 1;
@@ -460,7 +507,7 @@ function animate() {
     const minGround = physics.getGroundY(dPos.x, dPos.z, dPos.y, 1.5) + 1.2;
     dPos.y = THREE.MathUtils.clamp(dPos.y, minGround, 320);
     mountains.dragon.rotation.y = player.yaw;
-    player.pos.set(dPos.x, dPos.y + 4.0, dPos.z);
+    player.pos.set(dPos.x, dPos.y + 4.45, dPos.z);
     player.grounded = false;
   } else if (player.ridingMount) {
     const prevY = mount.pos.y;
@@ -495,6 +542,7 @@ function animate() {
         mountGrounded = false;
       }
     } else {
+      if (mount.pos.y < mGroundCheck) mount.pos.y = mGroundCheck;
       mountVelY = 0;
     }
     mount.updateAnimation(dt, 0, mountGrounded);
@@ -523,8 +571,8 @@ function animate() {
     player.petTimer = Math.max(0, player.petTimer - dt);
   }
 
-  kaye.root.rotation.y = player.yaw;
-  kaye.updateAnimation(dt, {
+  jhanku.root.rotation.y = player.yaw;
+  jhanku.updateAnimation(dt, {
     speed: player.speed,
     maxSpeed: 11.5,
     grounded: player.grounded,
@@ -533,17 +581,19 @@ function animate() {
     sit: player.sit,
     pet: player.petTimer,
     yaw: player.yaw,
+    ridingMount: player.ridingMount,
+    ridingDragon: player.ridingDragon,
   });
 
   // NPCs, Town, Nature, Castle, Mountains & Environment
   town.update(dt);
   bobCat.update(dt, player.pos);
   townsfolk.update(dt, player.pos);
-  nature.update(dt, clock.elapsedTime);
+  nature.update(dt, clock.elapsedTime, player.pos);
   castle.update(dt, clock.elapsedTime);
   mountains.update(dt, clock.elapsedTime);
   camCtrl.update(dt, player.pos, cameraColliders, (x, z, y) => physics.getGroundY(x, z, y, 0.5));
-  env.update(dt, player.pos);
+  env.update(dt, player.pos, isPlayerSheltered(player.pos));
 
   mount.landmark.x = mount.pos.x;
   mount.landmark.z = mount.pos.z;
@@ -570,9 +620,9 @@ function animate() {
               : 'Standing';
     hud.update(player.pos, camCtrl.yaw, locInfo, posture, landmarks);
 
-    const nearest = getNearestInteractable();
+    const nearest = (player.sit || player.ridingMount || player.ridingDragon) ? null : getNearestInteractable();
     hud.showInteract(nearest ? nearest.label : null);
-    window.__KAYE_TELEMETRY__ = {
+    window.__JHANKU_TELEMETRY__ = {
       x: Number(player.pos.x.toFixed(2)),
       y: Number(player.pos.y.toFixed(2)),
       z: Number(player.pos.z.toFixed(2)),

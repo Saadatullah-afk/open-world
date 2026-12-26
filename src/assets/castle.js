@@ -222,6 +222,7 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   const keepRoof = new THREE.Mesh(new THREE.BoxGeometry(46, 0.8, 88), stoneMat);
   keepRoof.position.set(0, baseY + 18.2, -243);
   castle.add(keepRoof);
+  physics.addFloor(-23, 23, -287, -199, baseY + 18.6);
 
   // Throne Room Dais & Sittable Royal Throne (z = -278)
   const dais = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 6), marbleMat);
@@ -291,8 +292,8 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   towerMesh.castShadow = true;
   towerMesh.receiveShadow = true;
   castle.add(towerMesh);
-  physics.addBox(spireX - 9.2, baseY, spireZ - 9.2, spireX + 9.2, baseY + towerHeight, spireZ + 9.2);
-  physics.addFloor(spireX - 18, spireX + 18, spireZ - 18, -300, baseY + 0.1);
+  physics.addBox(spireX - 7.2, baseY, spireZ - 7.2, spireX + 7.2, baseY + towerHeight, spireZ + 7.2);
+  physics.addFloor(spireX - 18, spireX + 18, -330, -300, baseY + 0.1);
 
   // Spire Crown & Overlook Balcony at y = 160m (accessible via climbable exterior/spiral ramp staircase!)
   const balconyY = baseY + 152;
@@ -300,57 +301,83 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   balcony.position.set(spireX, balconyY, spireZ);
   balcony.receiveShadow = true;
   castle.add(balcony);
-  physics.addFloor(spireX - 15, spireX + 15, spireZ - 15, spireZ + 15, balconyY + 0.65);
+  physics.addFloor(spireX - 16, spireX + 16, spireZ - 16, spireZ + 16, (x, z) => (
+    Math.hypot(x - spireX, z - spireZ) <= 15.8 ? balconyY + 0.65 : -999
+  ));
 
-  // Climbable Exterior Spiral/Octagonal Staircase wrapping around the tower from baseY (8m) up to balconyY (160m)!
-  // 32 smooth overlapping flights starting at the rear archway so KAYE can run all the way up!
+  // Climbable Exterior Spiral/Octagonal Staircase wrapping around the tower from baseY (8m) up to balconyY + 0.65!
+  // Flights 29-30 flare smoothly outward past the 16m balcony rim so flight 31 climbs without head-clipping,
+  // then a level landing joins cleanly onto the balcony at radius 13.5m.
   const flights = 32;
-  const rOrbit = 12.6;
-  const stepRise = (balconyY - baseY) / flights;
-  const arcLen = 2 * rOrbit * Math.sin(Math.PI / 8);
-  const segLen = arcLen + 1.8;
+  const rOrbitBase = 12.6;
+  const rOrbitOuter = 17.8;
+  const stepRise = (balconyY + 0.40 - baseY) / flights;
+  const orbitRadiusAt = (stepIdx) => {
+    if (stepIdx <= 29) return rOrbitBase;
+    if (stepIdx === 30) return (rOrbitBase + rOrbitOuter) / 2;
+    return rOrbitOuter;
+  };
   for (let i = 0; i < flights; i++) {
     const a0 = Math.PI / 2 + (i / 8) * Math.PI * 2;
     const a1 = Math.PI / 2 + ((i + 1) / 8) * Math.PI * 2;
-    const am = (a0 + a1) / 2;
+    const r0 = orbitRadiusAt(i);
+    const r1 = orbitRadiusAt(i + 1);
     const y0 = baseY + i * stepRise;
     const y1 = baseY + (i + 1) * stepRise;
-    const px = spireX + Math.cos(am) * rOrbit;
-    const pz = spireZ + Math.sin(am) * rOrbit;
+    const x0 = spireX + Math.cos(a0) * r0;
+    const z0 = spireZ + Math.sin(a0) * r0;
+    const x1 = spireX + Math.cos(a1) * r1;
+    const z1 = spireZ + Math.sin(a1) * r1;
+    const px = (x0 + x1) / 2;
+    const pz = (z0 + z1) / 2;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const horizLen = Math.hypot(dx, dz);
+    const segLen = horizLen + 1.8;
+    const yaw = Math.atan2(dx, dz);
 
     const flightMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.5, segLen), woodMat);
     flightMesh.position.set(px, (y0 + y1) / 2, pz);
     flightMesh.rotation.order = 'YXZ';
-    flightMesh.rotation.y = -am;
-    flightMesh.rotation.x = -Math.atan2(stepRise, arcLen);
+    flightMesh.rotation.y = yaw;
+    flightMesh.rotation.x = -Math.atan2(stepRise, horizLen);
     flightMesh.castShadow = true;
     flightMesh.receiveShadow = true;
     castle.add(flightMesh);
 
-    const dirX = -Math.sin(am);
-    const dirZ = Math.cos(am);
-    physics.addRotatedFloor(px, pz, 3.8, segLen + 0.8, -am, (x, z) => {
+    const dirX = dx / horizLen;
+    const dirZ = dz / horizLen;
+    physics.addRotatedFloor(px, pz, 3.8, horizLen + 0.8, yaw, (x, z) => {
       const proj = (x - px) * dirX + (z - pz) * dirZ;
-      const t = THREE.MathUtils.clamp(proj / arcLen + 0.5, 0, 1);
+      const t = THREE.MathUtils.clamp(proj / horizLen + 0.5, 0, 1);
       return y0 + t * stepRise + 0.25;
     });
   }
 
-  // Pinnacle Cone at 300m
+  // Top landing connecting flight 31 (r = 17.8m) onto Overlook Balcony at radius 13.5m (y = balconyY + 0.65)
+  const topLanding = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.5, 5.2), woodMat);
+  topLanding.position.set(spireX, balconyY + 0.40, spireZ + 15.65);
+  topLanding.castShadow = true;
+  topLanding.receiveShadow = true;
+  castle.add(topLanding);
+  physics.addFloor(spireX - 1.9, spireX + 1.9, spireZ + 13.0, spireZ + 18.4, balconyY + 0.65);
+
+  // Pinnacle Cone & Tower Roof floor at 300m
   const pinnacle = new THREE.Mesh(new THREE.ConeGeometry(10.5, 28, 16), roofMat);
   pinnacle.position.set(spireX, baseY + towerHeight + 14, spireZ);
   castle.add(pinnacle);
+  physics.addFloor(spireX - 10, spireX + 10, spireZ - 10, spireZ + 10, baseY + towerHeight + 0.2);
 
   landmarks.push({ x: 0, z: -225, color: '#d4dce8', size: 10 });
 
   // 6. Castle Residents (Friendly Guards, Servants, Workers, Nobles) — all bow when greeted!
   const residentDefs = [
-    { name: 'Sir Gareth', role: 'Royal Gate Guard', line: 'Welcome to the Grand Citadel, KAYE! The Queen’s halls are open to you.', x: -4.2, z: -147, tunic: '#94a0ad', hat: '#707b87' },
+    { name: 'Sir Gareth', role: 'Royal Gate Guard', line: 'Welcome to the Grand Citadel, Jhanku! The Queen’s halls are open to you.', x: -4.2, z: -147, tunic: '#94a0ad', hat: '#707b87' },
     { name: 'Sir Roland', role: 'Citadel Guard', line: 'All 300 meters of the High Spire stand proud against the northern wind.', x: 4.2, z: -147, tunic: '#94a0ad', hat: '#707b87' },
     { name: 'Martha', role: 'Castle Gardener', line: 'These courtyard roses are watered from the crystal springs beneath the keep.', x: -24, z: -176, tunic: '#4e7a4b', hat: null },
     { name: 'Thomas', role: 'Citadel Worker', line: 'We just polished the marble floors of the Throne Room!', x: 22, z: -176, tunic: '#7a5c3e', hat: '#59422b' },
-    { name: 'Lady Evelyn', role: 'Royal Steward', line: 'Feel free to sit upon the Royal Throne or climb the High Spire staircase!', x: -4.5, z: -270, tunic: '#6b2a4a', hat: null },
-    { name: 'Pip', role: 'Palace Servant', line: 'The torches along the corridor burn bright all through the night.', x: 4.5, z: -226, tunic: '#4a5668', hat: null },
+    { name: 'Lady Evelyn', role: 'Royal Steward', line: 'Feel free to sit upon the Royal Throne or climb the High Spire staircase!', x: -4.5, z: -270, y: keepFloorY + 0.05, tunic: '#6b2a4a', hat: null },
+    { name: 'Pip', role: 'Palace Servant', line: 'The torches along the corridor burn bright all through the night.', x: 4.5, z: -226, y: keepFloorY + 0.05, tunic: '#4a5668', hat: null },
   ];
 
   const castleNPCs = residentDefs.map((rd) => {
@@ -360,7 +387,7 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
       hairColor: '#473022',
       hatColor: rd.hat,
     });
-    rig.root.position.set(rd.x, baseY + 0.15, rd.z);
+    rig.root.position.set(rd.x, rd.y ?? (baseY + 0.15), rd.z);
     castle.add(rig.root);
     const npc = { rig, bowTimer: 0 };
     interactables.push({

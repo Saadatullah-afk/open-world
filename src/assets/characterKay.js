@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-export function createKayeCharacter() {
+export function createJhankuCharacter() {
   const root = new THREE.Group();
-  root.name = 'KAYE';
+  root.name = 'Jhanku';
 
   const skinMat = new THREE.MeshStandardMaterial({ color: '#f1c6a5', roughness: 0.62 });
   const hairMat = new THREE.MeshStandardMaterial({ color: '#47281b', roughness: 0.45, metalness: 0.08 });
@@ -79,15 +79,14 @@ export function createKayeCharacter() {
   capePivot.add(capeMesh);
 
   const capeUpperPivot = capePivot;
-  const capeLowerPivot = new THREE.Group();
-  capeLowerPivot.position.set(0, -0.36, 0);
 
   // Outfit-specific 3D accessories
+  const gownMat = tunicMat.clone();
+  gownMat.side = THREE.DoubleSide;
   const gownSkirt = new THREE.Mesh(
     new THREE.CylinderGeometry(0.18, 0.44, 0.72, 16, 1, true),
-    tunicMat
+    gownMat
   );
-  gownSkirt.material.side = THREE.DoubleSide;
   gownSkirt.position.y = -0.34;
   gownSkirt.castShadow = true;
   gownSkirt.visible = false;
@@ -281,7 +280,7 @@ export function createKayeCharacter() {
     lastYaw: 0,
   };
 
-  function updateAnimation(dt, { speed, maxSpeed, grounded, crouch, lieDown, sit, pet, yaw }) {
+  function updateAnimation(dt, { speed, maxSpeed, grounded, crouch, lieDown, sit, pet, yaw, ridingMount = false, ridingDragon = false }) {
     animState.time += dt;
     const t = animState.time;
     const damp = (cur, target, lambda) => THREE.MathUtils.damp(cur, target, lambda, dt);
@@ -383,8 +382,12 @@ export function createKayeCharacter() {
 
     legL.hip.rotation.x = damp(legL.hip.rotation.x, legLX, 14);
     legR.hip.rotation.x = damp(legR.hip.rotation.x, legRX, 14);
+    const legSplay = ridingDragon ? 0.42 : ridingMount ? 0.28 : 0;
+    legL.hip.rotation.z = damp(legL.hip.rotation.z, -legSplay, 14);
+    legR.hip.rotation.z = damp(legR.hip.rotation.z, legSplay, 14);
     legL.knee.rotation.x = damp(legL.knee.rotation.x, kneeL, 14);
     legR.knee.rotation.x = damp(legR.knee.rotation.x, kneeR, 14);
+    gownSkirt.rotation.x = damp(gownSkirt.rotation.x, sit ? -0.75 : 0, 12);
 
     armL.shoulder.rotation.x = damp(armL.shoulder.rotation.x, armLX, 14);
     armR.shoulder.rotation.x = damp(armR.shoulder.rotation.x, armRX, 14);
@@ -454,6 +457,7 @@ export function createKayeCharacter() {
       pantsMat.color.set('#2b323d');
       leatherMat.color.set('#4b3120');
     }
+    gownMat.color.copy(tunicMat.color);
   }
 
   return { root, updateAnimation, setOutfit };

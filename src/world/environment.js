@@ -18,7 +18,6 @@ export class EnvironmentSystem {
         uHorizonColor: { value: new THREE.Color('#b6dff7') },
         uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
         uSunColor: { value: new THREE.Color('#fff4d0') },
-        uStarAlpha: { value: 0.0 },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -157,7 +156,7 @@ export class EnvironmentSystem {
     return `${h12}:${mins.toString().padStart(2, '0')} ${ampm}`;
   }
 
-  update(dt, playerPos) {
+  update(dt, playerPos, isSheltered = false) {
     if (this.autoAdvance) {
       this.timeOfDay = (this.timeOfDay + dt * 0.045) % 24;
     }
@@ -218,8 +217,10 @@ export class EnvironmentSystem {
     }
 
     // Rain animation
-    this.rainMat.opacity = THREE.MathUtils.damp(this.rainMat.opacity, rainy ? 0.52 : 0.0, 5, dt);
-    if (this.rainMat.opacity > 0.02) {
+    const targetRainOpacity = rainy && !isSheltered ? 0.52 : 0.0;
+    this.rainMat.opacity = THREE.MathUtils.damp(this.rainMat.opacity, targetRainOpacity, 5, dt);
+    this.rainPoints.visible = !isSheltered && this.rainMat.opacity > 0.02;
+    if (this.rainPoints.visible) {
       this.rainPoints.position.set(playerPos.x, playerPos.y, playerPos.z);
       const pos = this.rainPoints.geometry.attributes.position;
       for (let i = 0; i < pos.count; i += 2) {

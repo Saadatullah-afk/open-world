@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WATER_LEVEL } from './terrain.js';
 
 export class ThirdPersonCamera {
   constructor(camera, domElement) {
@@ -39,6 +40,28 @@ export class ThirdPersonCamera {
     );
   }
 
+  _firstHit(origin, dir, maxDist, collidersGroup) {
+    this._raycaster.set(origin, dir);
+    this._raycaster.far = maxDist;
+    const targets = Array.isArray(collidersGroup) ? collidersGroup : [collidersGroup];
+    const hits = this._raycaster.intersectObjects(targets, true);
+    for (const hit of hits) {
+      if (hit.object.isPoints || hit.object instanceof THREE.Points) continue;
+      let cur = hit.object;
+      let skip = false;
+      while (cur) {
+        if (cur.userData && cur.userData.noCameraClip) {
+          skip = true;
+          break;
+        }
+        cur = cur.parent;
+      }
+      if (skip) continue;
+      if (hit.distance < maxDist) return hit;
+    }
+    return null;
+  }
+
   update(dt, targetPos, collidersGroup, getGroundY, overrideView = null) {
     if (overrideView) {
       this.currentPos.lerp(overrideView.pos, 1 - Math.exp(-6 * dt));
@@ -48,12 +71,26 @@ export class ThirdPersonCamera {
       return;
     }
 
-    const focusPoint = new THREE.Vector3(targetPos.x, targetPos.y + 1.48, targetPos.z);
+    const headPoint = new THREE.Vector3(targetPos.x, targetPos.y + 1.48, targetPos.z);
+    const focusPoint = headPoint.clone();
     // Subtle GTA shoulder offset
     const rightX = Math.cos(this.yaw) * 0.38;
     const rightZ = -Math.sin(this.yaw) * 0.38;
     focusPoint.x += rightX;
     focusPoint.z += rightZ;
+
+    // Raycast from head to shoulder-offset focusPoint so focusPoint never enters a wall
+    if (collidersGroup) {
+      const sDir = focusPoint.clone().sub(headPoint);
+      const sLen = sDir.length();
+      if (sLen > 0.01) {
+        sDir.normalize();
+        const sHit = this._firstHit(headPoint, sDir, sLen, collidersGroup);
+        if (sHit) {
+          focusPoint.copy(headPoint).addScaledVector(sDir, Math.max(0, sHit.distance - 0.12));
+        }
+      }
+    }
 
     const horiz = Math.cos(this.pitch) * this.distance;
     const vert = Math.sin(this.pitch) * this.distance;
@@ -69,29 +106,35 @@ export class ThirdPersonCamera {
       const len = dir.length();
       if (len > 0.1) {
         dir.normalize();
-        this._raycaster.set(focusPoint, dir);
-        this._raycaster.far = len;
-        const hits = this._raycaster.intersectObjects(collidersGroup, true);
-        for (const hit of hits) {
-          if (hit.object.userData && hit.object.userData.noCameraClip) continue;
-          if (hit.distance < len) {
-            desired.copy(focusPoint).addScaledVector(dir, Math.max(0.75, hit.distance - 0.35));
-            break;
-          }
+        const hit = this._firstHit(focusPoint, dir, len, collidersGroup);
+        if (hit) {
+          desired.copy(focusPoint).addScaledVector(dir, Math.max(0.25, hit.distance - 0.35));
         }
       }
     }
 
-    // Never clip below terrain
+    // Never clip below terrain or water
     if (getGroundY) {
       const gy = getGroundY(desired.x, desired.z, desired.y, 0.5);
       if (desired.y < gy + 0.45) {
         desired.y = gy + 0.45;
       }
     }
+    if (desired.y < WATER_LEVEL + 0.35) {
+      desired.y = WATER_LEVEL + 0.35;
+    }
 
     const smooth = 1 - Math.exp(-16 * dt);
     this.currentPos.lerp(desired, smooth);
+    if (getGroundY) {
+      const curGy = getGroundY(this.currentPos.x, this.currentPos.z, this.currentPos.y, 0.5);
+      if (this.currentPos.y < curGy + 0.45) {
+        this.currentPos.y = curGy + 0.45;
+      }
+    }
+    if (this.currentPos.y < WATER_LEVEL + 0.35) {
+      this.currentPos.y = WATER_LEVEL + 0.35;
+    }
     this.currentLook.lerp(focusPoint, smooth);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);

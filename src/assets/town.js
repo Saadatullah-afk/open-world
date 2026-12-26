@@ -29,11 +29,15 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     normalMap: texLib.plasterNormal,
     roughness: 0.85,
   });
+  const plasterGableMat = plasterMat.clone();
+  plasterGableMat.side = THREE.DoubleSide;
   const stoneMat = new THREE.MeshStandardMaterial({
     map: texLib.castleStone,
     normalMap: texLib.castleStoneNormal,
     roughness: 0.88,
   });
+  const stoneGableMat = stoneMat.clone();
+  stoneGableMat.side = THREE.DoubleSide;
   const woodMat = new THREE.MeshStandardMaterial({
     map: texLib.wood,
     normalMap: texLib.woodNormal,
@@ -294,7 +298,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     doorFrameTop.position.set(0, 0.24 + doorH, d / 2 - wallT / 2);
     hg.add(doorFrameTop);
 
-    const openDoor = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.85, doorH - 0.1, 0.08), woodMat);
+    const openDoor = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.08), woodMat);
     openDoor.position.set(-doorW / 2 + 0.15, 0.24 + doorH / 2, d / 2 - 0.7);
     openDoor.rotation.y = Math.PI * 0.42;
     hg.add(openDoor);
@@ -307,7 +311,23 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.08), signOpenMat);
       signBoard.position.set(doorW / 2 + 0.65, 0.24 + doorH - 0.15, d / 2 + 0.55);
       hg.add(signArm, signBoard);
-      shopDoors.push({ openDoor, signBoard, doorZ: d / 2 - wallT / 2 });
+
+      const doorWorld = localToWorld(cfg.x, hy, cfg.z, 0, 0.24, d / 2 - wallT / 2, cfg.rot);
+      const absC = Math.abs(Math.cos(cfg.rot));
+      const absS = Math.abs(Math.sin(cfg.rot));
+      const halfX = (doorW * absC + wallT * absS) / 2;
+      const halfZ = (doorW * absS + wallT * absC) / 2;
+      const closedMaxY = hy + doorH;
+      const doorCollider = {
+        minX: doorWorld.x - halfX,
+        minY: hy + 0.24,
+        minZ: doorWorld.z - halfZ,
+        maxX: doorWorld.x + halfX,
+        maxY: env.isNight() ? closedMaxY : -999,
+        maxZ: doorWorld.z + halfZ,
+      };
+      physics.boxColliders.push(doorCollider);
+      shopDoors.push({ openDoor, signBoard, doorZ: d / 2 - wallT / 2, doorCollider, closedMaxY });
     }
 
     // Optional 2nd Story Exterior Massing
@@ -344,8 +364,9 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     gableShape.lineTo(0, roofH);
     gableShape.closePath();
     const gableGeo = new THREE.ShapeGeometry(gableShape);
+    const gableMat = wallMat === stoneMat ? stoneGableMat : plasterGableMat;
     for (const gz of [-d / 2 + 0.14, d / 2 - 0.14]) {
-      const gable = new THREE.Mesh(gableGeo, wallMat);
+      const gable = new THREE.Mesh(gableGeo, gableMat);
       gable.position.set(0, totalWallTop, gz);
       if (gz < 0) gable.rotation.y = Math.PI;
       gable.castShadow = true;
@@ -432,17 +453,23 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     const insideCenter = localToWorld(cfg.x, hy + 0.29, cfg.z, 0, 0, 0.6, cfg.rot);
     housesMeta.push({
       name: cfg.name,
+      x: cfg.x,
+      z: cfg.z,
+      w,
+      d,
+      rot: cfg.rot,
       doorPos: new THREE.Vector3(doorFront.x, hy, doorFront.z),
       insidePos: new THREE.Vector3(insideCenter.x, hy + 0.29, insideCenter.z),
     });
 
-    // Rooftop perch for pigeons
-    rooftopPerches.push(new THREE.Vector3(cfg.x + (r() - 0.5) * 1.4, totalWallTop + roofH + 0.12, cfg.z));
+    // Rooftop perch for pigeons along the local ridge axis (Z)
+    const perchWorld = localToWorld(cfg.x, hy, cfg.z, 0, totalWallTop + roofH + 0.18, (r() - 0.5) * (d * 0.5), cfg.rot);
+    rooftopPerches.push(new THREE.Vector3(perchWorld.x, perchWorld.y, perchWorld.z));
   });
 
   scene.add(townGroup);
 
-  // Feature 7: KAYE's Own Decoratable Cottage (at x: 10.5, z: 27.5, facing -X onto South Avenue)
+  // Feature 7: Jhanku's Own Decoratable Cottage (at x: 10.5, z: 27.5, facing -X onto South Avenue)
   const khX = 10.5;
   const khZ = 27.5;
   const khY = getHeightAt(khX, khZ);
@@ -520,7 +547,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
   khGableShape.closePath();
   const khGableGeo = new THREE.ShapeGeometry(khGableShape);
   for (const gz of [-khD / 2 + 0.14, khD / 2 - 0.14]) {
-    const gb = new THREE.Mesh(khGableGeo, plasterMat);
+    const gb = new THREE.Mesh(khGableGeo, plasterGableMat);
     gb.position.set(0, 0.24 + khH, gz);
     if (gz < 0) gb.rotation.y = Math.PI;
     khGroup.add(gb);
@@ -566,12 +593,14 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
   khGroup.add(bookcase);
   decorMeshes.bookcase = bookcase;
 
-  // 3. Crystal Chandelier
+  // 3. Crystal Chandelier (suspended from roof ridge at y = 6.34)
   const chandelier = new THREE.Group();
   const chRing = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.05, 8, 16), goldMat);
   chRing.rotation.x = Math.PI / 2;
+  const chRod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.16, 8), goldMat);
+  chRod.position.y = 1.58;
   const chLight = new THREE.PointLight('#ffdca8', 1.4, 12, 1.4);
-  chandelier.add(chRing, chLight);
+  chandelier.add(chRing, chRod, chLight);
   chandelier.position.set(0, 3.2, 0);
   khGroup.add(chandelier);
   decorMeshes.chandelier = chandelier;
@@ -615,7 +644,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
   khGroup.add(trophy);
   decorMeshes.dragonTrophy = trophy;
 
-  // Default Rug & Bed inside KAYE's house
+  // Default Rug, Bed, Baseline Interior Light & Decorate Workbench inside Jhanku's house
   const khRug = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.03, 3.0), rugMats[1]);
   khRug.position.set(0, 0.3, 0.2);
   khGroup.add(khRug);
@@ -623,20 +652,54 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
   khBed.position.set(2.3, 0.5, -0.5);
   khGroup.add(khBed);
 
+  const khBaseLight = new THREE.PointLight('#ffcf96', 0.45, 9, 1.6);
+  khBaseLight.position.set(0, 2.6, 0);
+  khGroup.add(khBaseLight);
+
+  const workbench = new THREE.Group();
+  workbench.position.set(-1.8, 0, 0);
+  const wbTop = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 1.3), woodMat);
+  wbTop.position.y = 1.02;
+  wbTop.castShadow = true;
+  wbTop.receiveShadow = true;
+  workbench.add(wbTop);
+  const wbShelf = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 1.1), woodMat);
+  wbShelf.position.y = 0.52;
+  workbench.add(wbShelf);
+  for (const lx of [-0.34, 0.34]) {
+    for (const lz of [-0.55, 0.55]) {
+      const wbLeg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.08), darkTimberMat);
+      wbLeg.position.set(lx, 0.65, lz);
+      wbLeg.castShadow = true;
+      workbench.add(wbLeg);
+    }
+  }
+  const wbScroll = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 0.44, 8),
+    new THREE.MeshStandardMaterial({ color: '#f3e7c9', roughness: 0.75 })
+  );
+  wbScroll.rotation.z = Math.PI / 2;
+  wbScroll.rotation.y = 0.3;
+  wbScroll.position.set(0.05, 1.11, 0.15);
+  const wbInkpot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.12, 8), goldMat);
+  wbInkpot.position.set(-0.15, 1.12, -0.32);
+  workbench.add(wbScroll, wbInkpot);
+  khGroup.add(workbench);
+
   function syncHouseDecor() {
-    const placed = saveState?.kayeHouse?.placed || [];
+    const placed = saveState?.jhankuHouse?.placed || [];
     for (const [k, m] of Object.entries(decorMeshes)) {
       m.visible = placed.includes(k);
     }
   }
   syncHouseDecor();
 
-  // Decorate Workbench inside KAYE's House
+  // Decorate Workbench inside Jhanku's House
   const wbPos = localToWorld(khX, khY + 0.3, khZ, -1.8, 0, 0, khRot);
   interactables.push({
     pos: new THREE.Vector3(wbPos.x, wbPos.y, wbPos.z),
-    radius: 3.4,
-    label: "Decorate KAYE's House (E / B)",
+    radius: 2.2,
+    label: "Decorate Jhanku's House (E / B)",
     onInteract: (_player, hud) => {
       if (hud.toggleHouseDecor) hud.toggleHouseDecor(true);
     },
@@ -655,8 +718,9 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       sd.openDoor.position.z = THREE.MathUtils.damp(sd.openDoor.position.z, targetZ, 8, dt);
       sd.openDoor.position.x = THREE.MathUtils.damp(sd.openDoor.position.x, targetX, 8, dt);
       sd.signBoard.material = closed ? signClosedMat : signOpenMat;
+      sd.doorCollider.maxY = closed ? sd.closedMaxY : -999;
     }
   }
 
-  return { townGroup, housesMeta, rooftopPerches, update, syncHouseDecor, kayeHomePos: new THREE.Vector3(khX - 4.8, khY, khZ) };
+  return { townGroup, housesMeta, rooftopPerches, update, syncHouseDecor, jhankuHomePos: new THREE.Vector3(khX - 4.8, khY, khZ) };
 }

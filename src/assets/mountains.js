@@ -179,6 +179,9 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
     headPivot.add(eye);
   }
 
+  dragon.traverse((obj) => {
+    obj.userData.noCameraClip = true;
+  });
   group.add(dragon);
   const dragonRestBox = { minX: dx - 4.5, minY: dy, minZ: dz - 5.5, maxX: dx + 4.5, maxY: dy + 6, maxZ: dz + 7.5 };
   physics.boxColliders.push(dragonRestBox);
@@ -188,14 +191,35 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
   let petCount = 0;
   let isFlying = false;
 
+  function takeOff(player, hud) {
+    if (hud && hud.closeDialogue) hud.closeDialogue();
+    player.ridingDragon = true;
+    player.ridingMount = false;
+    player.sit = true;
+    player.crouch = false;
+    player.lieDown = false;
+    player.sitTarget = null;
+    player.velY = 0;
+    player.yaw = dragon.rotation.y;
+    setFlyingState(true);
+    dragon.position.y += 5;
+  }
+
   const dragonInteract = {
     pos: new THREE.Vector3(dx + 3.2, dy, dz + 5.5),
     radius: 6.5,
     label: 'Pet the White Dragon',
     active: true,
     onInteract: (player, hud) => {
-      player.petTimer = 2.2;
+      if (isFlying) return;
       petWakeTimer = 6.0;
+
+      if (petCount >= 3) {
+        takeOff(player, hud);
+        return;
+      }
+
+      player.petTimer = 2.2;
       petCount += 1;
 
       if (petCount < 3) {
@@ -213,16 +237,7 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
           null,
           {
             label: 'Fly with Frostwing!',
-            onClick: () => {
-              hud.closeDialogue();
-              player.ridingDragon = true;
-              player.ridingMount = false;
-              player.sit = true;
-              player.crouch = false;
-              player.lieDown = false;
-              setFlyingState(true);
-              dragon.position.y = dragon.position.y + 5;
-            },
+            onClick: () => takeOff(player, hud),
           }
         );
       }
@@ -273,6 +288,7 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
     snowGeo,
     new THREE.PointsMaterial({ color: '#ffffff', size: 0.38, transparent: true, opacity: 0.78 })
   );
+  snowPts.userData.noCameraClip = true;
   group.add(snowPts);
 
   scene.add(group);

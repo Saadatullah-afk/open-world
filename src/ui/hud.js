@@ -55,7 +55,7 @@ export class HudSystem {
       </div>
 
       <div class="posture-badge" id="posture-badge">
-        <strong>KAYE</strong> · Standing
+        <strong>Jhanku</strong> · Standing
       </div>
 
       <div class="interact-prompt" id="interact-prompt">
@@ -75,10 +75,10 @@ export class HudSystem {
         </div>
       </div>
 
-      <div class="dialogue-box" id="photo-bar" style="width:auto; min-width:420px; bottom:24px; padding:12px 18px;">
+      <div class="dialogue-box" id="photo-bar" style="width:auto; min-width:440px; bottom:24px; padding:12px 18px;">
         <div style="display:flex; align-items:center; gap:12px; justify-content:center; flex-wrap:wrap;">
           <span style="font-family:'Cinzel',serif; color:var(--gold); font-weight:700;">PHOTO MODE (Paused)</span>
-          <span style="font-size:11px; color:var(--text-muted);">WASD Move · Space/C Up/Down · Drag Look</span>
+          <span id="photo-toast" style="font-size:11px; color:var(--text-muted);">WASD Move · Space/C Up/Down · Drag Look</span>
           <button class="dialogue-btn" id="btn-photo-snap">📸 Save Screenshot</button>
           <button class="dialogue-btn" id="btn-photo-hide">Hide UI (H)</button>
           <button class="dialogue-btn" id="btn-photo-exit">Exit (P)</button>
@@ -93,7 +93,7 @@ export class HudSystem {
           </div>
           <canvas id="fullmap-canvas" width="800" height="600"></canvas>
           <div class="world-map-legend">
-            <span>🟡 KAYE (You)</span>
+            <span>🟡 Jhanku (You)</span>
             <span>🏰 Grand 300m Citadel (North)</span>
             <span>🏘 Oakhaven Town (Center)</span>
             <span>🌉 River & Bridge (East)</span>
@@ -105,7 +105,7 @@ export class HudSystem {
 
       <div class="controls-modal" id="house-modal">
         <div class="controls-card">
-          <h3>KAYE's Cottage — Decorate</h3>
+          <h3>Jhanku's Cottage — Decorate</h3>
           <div id="house-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
           <button class="dialogue-btn" id="btn-close-house">Close (B)</button>
         </div>
@@ -113,7 +113,7 @@ export class HudSystem {
 
       <div class="controls-modal" id="outfits-modal">
         <div class="controls-card">
-          <h3>KAYE's Wardrobe</h3>
+          <h3>Jhanku's Wardrobe</h3>
           <div id="outfits-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
           <button class="dialogue-btn" id="btn-close-outfits">Close (O)</button>
         </div>
@@ -131,7 +131,7 @@ export class HudSystem {
         <div class="controls-card">
           <h3>Controls</h3>
           <div class="controls-grid">
-            <strong>W A S D</strong><span>Move KAYE</span>
+            <strong>W A S D</strong><span>Move Jhanku</span>
             <strong>Mouse</strong><span>Look / Orbit Camera (Click screen to lock)</span>
             <strong>Scroll</strong><span>Zoom Camera</span>
             <strong>Shift</strong><span>Run</span>
@@ -141,7 +141,7 @@ export class HudSystem {
             <strong>E</strong><span>Interact / Talk / Sit / Pet</span>
             <strong>J</strong><span>Quest Journal & Keepsakes</span>
             <strong>O</strong><span>Wardrobe / Outfits</span>
-            <strong>B</strong><span>Decorate KAYE's House</span>
+            <strong>B</strong><span>Decorate Jhanku's House</span>
             <strong>F</strong><span>Cast Fishing Rod (on Bridge)</span>
             <strong>R</strong><span>Mount / Dismount Horse</span>
             <strong>P</strong><span>Photo Mode (Free Camera & Screenshot)</span>
@@ -153,10 +153,10 @@ export class HudSystem {
 
       <div class="start-overlay" id="start-overlay">
         <div class="start-card">
-          <h1>KAYE: Chronicles of the Realm</h1>
+          <h1>Jhanku: Chronicles of the Realm</h1>
           <p>
-            Explore Oakhaven Town's 30 enterable cottages, cross the reflecting river into the sunlit Elven Woods & Café,
-            climb the 300-meter Royal Citadel tower, and ascend the snowy peaks to meet the White Dragon.
+            Step into the boots of Kareema ("Jhanku")! Explore Oakhaven Town's 30 enterable cottages, cross the reflecting
+            river into the sunlit Elven Woods & Café, climb the 300-meter Royal Citadel tower, and ascend the snowy peaks.
           </p>
           <button class="start-btn" id="btn-start-game">Enter the Realm</button>
         </div>
@@ -186,6 +186,7 @@ export class HudSystem {
     this.houseModal = document.getElementById('house-modal');
     this.houseList = document.getElementById('house-list');
     this.photoBar = document.getElementById('photo-bar');
+    this.photoToast = document.getElementById('photo-toast');
     this.photoMode = false;
     this.onPhotoSnap = null;
     this.onPhotoToggle = null;
@@ -207,24 +208,28 @@ export class HudSystem {
 
     btnSunny.onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       env.setWeather('sunny');
       btnSunny.classList.add('active');
       btnRainy.classList.remove('active');
     };
     btnRainy.onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       env.setWeather('rainy');
       btnRainy.classList.add('active');
       btnSunny.classList.remove('active');
     };
     btnDay.onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       env.setDay();
       btnDay.classList.add('active');
       btnNight.classList.remove('active');
     };
     btnNight.onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       env.setNight();
       btnNight.classList.add('active');
       btnDay.classList.remove('active');
@@ -232,30 +237,37 @@ export class HudSystem {
 
     document.getElementById('btn-map').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.toggleMap();
     };
     document.getElementById('btn-close-map').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.toggleMap(false);
     };
     document.getElementById('btn-photo').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.togglePhotoMode();
     };
     document.getElementById('btn-photo-exit').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.togglePhotoMode(false);
     };
     document.getElementById('btn-photo-snap').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       if (this.onPhotoSnap) this.onPhotoSnap();
     };
     document.getElementById('btn-photo-hide').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.togglePhotoHudVisibility();
     };
     document.getElementById('btn-house').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.toggleHouseDecor();
     };
     document.getElementById('btn-close-house').onclick = (e) => {
@@ -282,10 +294,14 @@ export class HudSystem {
       e.stopPropagation();
       const open = !this.controlsModal.classList.contains('visible');
       if (open) {
+        if (this.photoMode) return;
         this.closeModals();
         if (this.mapOpen) this.toggleMap(false);
       }
       this.controlsModal.classList.toggle('visible', open);
+      if (open && document.pointerLockElement) {
+        document.exitPointerLock();
+      }
     };
     document.getElementById('btn-close-controls').onclick = (e) => {
       e.stopPropagation();
@@ -307,6 +323,7 @@ export class HudSystem {
   toggleQuests(force) {
     const open = force !== undefined ? force : !this.questsModal.classList.contains('visible');
     if (open) {
+      if (this.photoMode) return;
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
     }
@@ -359,7 +376,10 @@ export class HudSystem {
 
   toggleMap(force) {
     const open = force !== undefined ? force : !this.mapOpen;
-    if (open) this.closeModals();
+    if (open) {
+      if (this.photoMode) return;
+      this.closeModals();
+    }
     this.mapOpen = open;
     this.worldMapOverlay.classList.toggle('visible', this.mapOpen);
     if (this.mapOpen && document.pointerLockElement) {
@@ -369,7 +389,7 @@ export class HudSystem {
   }
 
   showInteract(label) {
-    if (label && !this.dialogueOpen) {
+    if (label && !this.dialogueOpen && !this._hudHidden && !this.photoMode) {
       this.interactLabel.textContent = label;
       this.interactPrompt.classList.add('visible');
     } else {
@@ -393,9 +413,38 @@ export class HudSystem {
     this.houseModal.classList.remove('visible');
   }
 
+  isStartOpen() {
+    return !this.startOverlay.classList.contains('hidden');
+  }
+
+  showPhotoToast(msg) {
+    if (!this.photoToast) return;
+    this.photoToast.textContent = msg;
+    this.photoToast.style.color = '#8ff0a4';
+    clearTimeout(this._photoToastTimer);
+    this._photoToastTimer = setTimeout(() => {
+      if (this.photoToast) {
+        this.photoToast.textContent = 'WASD Move · Space/C Up/Down · Drag Look';
+        this.photoToast.style.color = 'var(--text-muted)';
+      }
+    }, 3000);
+  }
+
   togglePhotoMode(force) {
     this.photoMode = force !== undefined ? force : !this.photoMode;
+    if (this.photoMode) {
+      this.closeModals();
+      if (this.mapOpen) this.toggleMap(false);
+      this.interactPrompt.classList.remove('visible');
+    }
     this.photoBar.classList.toggle('visible', this.photoMode);
+    const topRight = document.querySelector('.top-right-controls');
+    if (topRight) {
+      topRight.style.pointerEvents = this.photoMode ? 'none' : '';
+      for (const btn of topRight.querySelectorAll('button')) {
+        btn.style.pointerEvents = this.photoMode ? 'none' : '';
+      }
+    }
     if (!this.photoMode) {
       this.setHudHidden(false);
     }
@@ -406,18 +455,33 @@ export class HudSystem {
   }
 
   setHudHidden(hidden) {
+    this._hudHidden = hidden;
+    const topRight = document.querySelector('.top-right-controls');
+    const interactEl = this.interactPrompt || document.getElementById('interact-prompt');
     const els = [
       document.getElementById('loc-banner'),
-      document.querySelector('.top-right-controls'),
+      topRight,
       document.getElementById('quest-tracker'),
       document.querySelector('.bottom-left-hud'),
       document.getElementById('posture-badge'),
-      document.getElementById('interact-prompt'),
+      interactEl,
     ];
     for (const el of els) {
-      if (el) el.style.opacity = hidden ? '0' : '1';
+      if (!el) continue;
+      el.style.opacity = hidden ? '0' : '1';
+      el.style.pointerEvents = hidden ? 'none' : '';
+      el.style.visibility = hidden ? 'hidden' : '';
     }
-    this._hudHidden = hidden;
+    if (hidden && interactEl) {
+      interactEl.classList.remove('visible');
+    }
+    if (topRight) {
+      const disableTopRight = hidden || this.photoMode;
+      topRight.style.pointerEvents = disableTopRight ? 'none' : '';
+      for (const btn of topRight.querySelectorAll('button')) {
+        btn.style.pointerEvents = disableTopRight ? 'none' : '';
+      }
+    }
   }
 
   togglePhotoHudVisibility() {
@@ -427,6 +491,7 @@ export class HudSystem {
   toggleHouseDecor(force) {
     const open = force !== undefined ? force : !this.houseModal.classList.contains('visible');
     if (open) {
+      if (this.photoMode) return;
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
     }
@@ -446,17 +511,44 @@ export class HudSystem {
       { id: 'moonpetalVase', name: 'Moonpetal Crystal Vase', cost: 0 },
       { id: 'dragonTrophy', name: 'White Dragon Scale Trophy', cost: 0 },
     ];
-    const placed = saveState.kayeHouse.placed || [];
+    const placed = saveState.jhankuHouse.placed || [];
+    if (!Array.isArray(saveState.jhankuHouse.owned)) {
+      saveState.jhankuHouse.owned = [...new Set(['armchair', 'bookcase', ...placed])];
+    }
+    const owned = saveState.jhankuHouse.owned;
     this.houseList.innerHTML = '';
     for (const it of items) {
       const isPlaced = placed.includes(it.id);
+      if (isPlaced && !owned.includes(it.id)) {
+        owned.push(it.id);
+      }
+      const isOwned = it.cost === 0 || owned.includes(it.id);
+      const displayName = !isOwned && it.cost > 0 ? `${it.name} (${it.cost}g)` : it.name;
+      const statusText = isPlaced ? 'Placed in Cottage' : isOwned ? 'Stored' : `Unlock for ${it.cost}g`;
       const row = document.createElement('div');
       row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid rgba(240,207,123,0.28); border-radius:8px; background:rgba(255,255,255,0.04);';
-      row.innerHTML = `<div><strong style="color:var(--gold); font-size:13px;">${it.name}</strong><div style="font-size:11px; color:var(--text-muted);">${isPlaced ? 'Placed in Cottage' : 'Stored'}</div></div>`;
+      row.innerHTML = `<div><strong style="color:var(--gold); font-size:13px;">${displayName}</strong><div style="font-size:11px; color:var(--text-muted);">${statusText}</div></div>`;
       const btn = document.createElement('button');
       btn.className = 'dialogue-btn';
-      btn.textContent = isPlaced ? 'Remove' : 'Place';
-      btn.onclick = () => onToggleItem(it.id);
+      if (isPlaced) {
+        btn.textContent = 'Remove';
+        btn.onclick = () => onToggleItem(it.id, 0);
+      } else if (isOwned) {
+        btn.textContent = 'Place';
+        btn.onclick = () => onToggleItem(it.id, 0);
+      } else if (saveState.gold >= it.cost) {
+        btn.textContent = `Place (${it.cost}g)`;
+        btn.onclick = () => {
+          if (saveState.gold < it.cost) return;
+          saveState.gold -= it.cost;
+          if (!owned.includes(it.id)) owned.push(it.id);
+          onToggleItem(it.id, it.cost);
+        };
+      } else {
+        btn.textContent = `Need ${it.cost}g`;
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+      }
       row.appendChild(btn);
       this.houseList.appendChild(row);
     }
@@ -465,6 +557,7 @@ export class HudSystem {
   toggleOutfits(force) {
     const open = force !== undefined ? force : !this.outfitsModal.classList.contains('visible');
     if (open) {
+      if (this.photoMode) return;
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
     }
@@ -564,7 +657,7 @@ export class HudSystem {
     const night = this.env.isNight();
     this.btnDay.classList.toggle('active', !night);
     this.btnNight.classList.toggle('active', night);
-    this.postureBadge.innerHTML = `<strong>KAYE</strong> · ${postureLabel}`;
+    this.postureBadge.innerHTML = `<strong>Jhanku</strong> · ${postureLabel}`;
 
     this.drawMinimap(playerPos, cameraYaw, landmarks);
     if (this.mapOpen) {

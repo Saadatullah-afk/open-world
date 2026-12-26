@@ -139,10 +139,10 @@ export function getHeightAt(x, z) {
 }
 
 export function getLocationInfo(x, z, y) {
-  if (y > 95 && Math.abs(x) < 75 && z < -140 && z > -310) {
+  if (y > 95 && Math.abs(x) < 75 && z < -140 && z > -338) {
     return { title: 'High Spire Overlook', subtitle: '300m Royal Citadel Tower' };
   }
-  if (Math.abs(x) < 76 && z < -140 && z > -310) {
+  if (Math.abs(x) < 76 && z < -140 && z > -338) {
     if (y > 14) return { title: 'Citadel Upper Halls', subtitle: 'Grand Royal Castle' };
     return { title: 'Grand Royal Citadel', subtitle: 'Castle Courtyard & Throne Room' };
   }
@@ -155,11 +155,11 @@ export function getLocationInfo(x, z, y) {
   if (Math.hypot(x - 245, z - 18) < 26) {
     return { title: 'The Whispering Leaf', subtitle: 'Elven Pub & Café' };
   }
+  if (Math.abs(x - getRiverCenterX(z)) <= 24 && Math.abs(z) < 16) {
+    return { title: 'Silverbrook Bridge', subtitle: 'Crossing the Reflecting River' };
+  }
   if (x > getRiverCenterX(z) + 14) {
     return { title: 'Silverleaf Elven Woods', subtitle: 'Ancient Sunlit Forest' };
-  }
-  if (Math.abs(x - getRiverCenterX(z)) <= 22 && Math.abs(z) < 16) {
-    return { title: 'Silverbrook Bridge', subtitle: 'Crossing the Reflecting River' };
   }
   if (Math.abs(x) < 118 && Math.abs(z) < 98) {
     return { title: 'Oakhaven Town', subtitle: 'Medieval Market & Cottages' };
@@ -253,21 +253,44 @@ export function createTerrain(texLib) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowMap = { value: texLib.snow };
     shader.uniforms.uRockMap = { value: texLib.rock };
+    shader.uniforms.uSnowNormal = { value: texLib.snowNormal || texLib.grassNormal };
+    shader.uniforms.uRockNormal = { value: texLib.rockNormal || texLib.grassNormal };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWorldPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uSnowMap;\nuniform sampler2D uRockMap;\nvarying vec3 vTerrainWorldPos;')
       .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
+        '#include <common>',
+        '#include <common>\nuniform sampler2D uSnowMap;\nuniform sampler2D uRockMap;\nuniform sampler2D uSnowNormal;\nuniform sampler2D uRockNormal;\nvarying vec3 vTerrainWorldPos;'
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
         vec2 alpineUv = vTerrainWorldPos.xz * 0.045;
         vec4 rockTex = texture2D(uRockMap, alpineUv);
         vec4 snowTex = texture2D(uSnowMap, alpineUv);
         float rockBlend = smoothstep(12.0, 22.0, vTerrainWorldPos.y);
         float snowBlend = smoothstep(23.0, 35.0, vTerrainWorldPos.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, rockTex.rgb * 1.15, rockBlend * 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, snowTex.rgb * 1.08, snowBlend);`
+        diffuseColor.rgb = mix(diffuseColor.rgb, snowTex.rgb, snowBlend);`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+        {
+          vec2 alpineNormUv = vTerrainWorldPos.xz * 0.045;
+          vec3 rockN = texture2D(uRockNormal, alpineNormUv).xyz * 2.0 - 1.0;
+          vec3 snowN = texture2D(uSnowNormal, alpineNormUv).xyz * 2.0 - 1.0;
+          rockN.xy *= normalScale;
+          snowN.xy *= normalScale;
+          float nRockBlend = smoothstep(12.0, 22.0, vTerrainWorldPos.y) * 0.85;
+          float nSnowBlend = smoothstep(23.0, 35.0, vTerrainWorldPos.y);
+          vec3 alpineN = mix(mapN, rockN, nRockBlend);
+          alpineN = mix(alpineN, snowN, nSnowBlend);
+          normal = normalize(tbn * alpineN);
+        }
+        #endif`
       );
   };
 
@@ -286,6 +309,7 @@ export function createTerrain(texLib) {
 
   const grassCount = 9000;
   const grassInst = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
+  grassInst.userData.noCameraClip = true;
   grassInst.receiveShadow = true;
   const dummy = new THREE.Object3D();
   const bladeColor = new THREE.Color();
