@@ -220,9 +220,8 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
               player.sit = true;
               player.crouch = false;
               player.lieDown = false;
-              isFlying = true;
-              dragonRestBox.maxY = -999; // disable rest collider while flying
-              dragon.position.y = Math.max(dragon.position.y, dy + 6);
+              setFlyingState(true);
+              dragon.position.y = dragon.position.y + 5;
             },
           }
         );
@@ -315,17 +314,36 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
   function setFlyingState(flying) {
     isFlying = flying;
     dragonInteract.active = !flying;
-    if (!flying) {
-      const gy = getHeightAt(dragon.position.x, dragon.position.z);
-      dragon.position.y = gy;
-      dragonInteract.pos.set(dragon.position.x + 2.5, gy, dragon.position.z + 4.0);
-      dragonRestBox.minX = dragon.position.x - 4.5;
-      dragonRestBox.maxX = dragon.position.x + 4.5;
-      dragonRestBox.minZ = dragon.position.z - 5.5;
-      dragonRestBox.maxZ = dragon.position.z + 7.5;
-      dragonRestBox.minY = gy;
-      dragonRestBox.maxY = gy + 6;
+    if (flying) {
+      dragonRestBox.maxY = -999; // disable rest collider while flying
+      return;
     }
+    const gy = physics.getGroundY(dragon.position.x, dragon.position.z, dragon.position.y + 4, 2);
+    dragon.position.y = gy;
+
+    const ry = dragon.rotation.y;
+    const cos = Math.cos(ry);
+    const sin = Math.sin(ry);
+    const toWorldXZ = (lx, lz) => [
+      dragon.position.x + lx * cos + lz * sin,
+      dragon.position.z - lx * sin + lz * cos,
+    ];
+
+    const [hx, hz] = toWorldXZ(0, 5.5);
+    dragonInteract.pos.set(hx, gy, hz);
+
+    const corners = [
+      toWorldXZ(-4.5, -5.5),
+      toWorldXZ(4.5, -5.5),
+      toWorldXZ(-4.5, 7.5),
+      toWorldXZ(4.5, 7.5),
+    ];
+    dragonRestBox.minX = Math.min(...corners.map((c) => c[0]));
+    dragonRestBox.maxX = Math.max(...corners.map((c) => c[0]));
+    dragonRestBox.minZ = Math.min(...corners.map((c) => c[1]));
+    dragonRestBox.maxZ = Math.max(...corners.map((c) => c[1]));
+    dragonRestBox.minY = gy;
+    dragonRestBox.maxY = gy + 6;
   }
 
   return { group, update, dragon, setFlyingState };

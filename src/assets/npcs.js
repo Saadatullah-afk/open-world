@@ -194,7 +194,7 @@ function createLostItemMesh(index) {
   return g;
 }
 
-export function createBobCat(scene, housesMeta, interactables, landmarks, saveState, onQuestChange) {
+export function createBobCat(scene, housesMeta, interactables, landmarks, saveState, onQuestChange, physics = null) {
   const root = new THREE.Group();
   const furMat = new THREE.MeshStandardMaterial({ color: '#e59245', roughness: 0.78 });
   const bellyMat = new THREE.MeshStandardMaterial({ color: '#fff3e2', roughness: 0.8 });
@@ -405,6 +405,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       const speed = 3.6;
       root.position.x += (dx / itemDist) * speed * dt;
       root.position.z += (dz / itemDist) * speed * dt;
+      if (physics) physics.resolveHorizontal(root.position, 0.25, 0.5);
       root.position.y = getHeightAt(root.position.x, root.position.z);
       root.rotation.y = Math.atan2(dx, dz);
       const sw = Math.sin(state.phase * 12) * 0.45;
@@ -444,6 +445,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       const speed = 2.1;
       root.position.x += (dx / dist) * speed * dt;
       root.position.z += (dz / dist) * speed * dt;
+      if (physics) physics.resolveHorizontal(root.position, 0.25, 0.5);
       root.position.y = getHeightAt(root.position.x, root.position.z);
       root.rotation.y = Math.atan2(dx, dz);
       const sw = Math.sin(state.phase * 10) * 0.4;
@@ -470,7 +472,7 @@ const GIFT_BY_NPC = {
   Nora: 'Illuminated Storybook',
 };
 
-export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables, saveState, onProgressChange) {
+export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, env, interactables, saveState, onProgressChange, physics = null) {
   const npcs = [];
   const names = [
     ['Alden', 'Town Baker', 'Fresh honey loaves just came out of the oven!'],
@@ -502,6 +504,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       ? housesMeta[i % housesMeta.length]
       : { name: 'Oakhaven Cottage', insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ), doorPos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
     rig.root.position.set(startX, getHeightAt(startX, startZ), startZ);
+    if (physics) physics.resolveHorizontal(rig.root.position, 0.35, 1.6);
     scene.add(rig.root);
 
     const npc = {
@@ -643,6 +646,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         const spd = goIndoors ? 3.2 : 2.0;
         n.rig.root.position.x += (dx / dist) * spd * dt;
         n.rig.root.position.z += (dz / dist) * spd * dt;
+        if (physics) physics.resolveHorizontal(n.rig.root.position, 0.35, 1.6);
         n.rig.root.position.y = getHeightAt(n.rig.root.position.x, n.rig.root.position.z);
         n.rig.root.rotation.y = Math.atan2(dx, dz);
         const sw = Math.sin(n.phase * 6.5) * 0.45;

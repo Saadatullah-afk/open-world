@@ -52,6 +52,7 @@ const hud = new HudSystem(root, env);
 const saveState = loadSaveState();
 
 let kaye = null;
+let town = null;
 function refreshQuestUI() {
   const names = ["Mayor's Brass Compass", "Baker's Silver Whisk", "Scribe's Starlight Quill"];
   const s = saveState.quests.bobStage;
@@ -63,7 +64,7 @@ function refreshQuestUI() {
   }
   hud.updateQuestUI(saveState, obj);
   if (kaye) kaye.setOutfit(saveState.outfits.equipped || 'adventurer');
-  if (typeof town !== 'undefined' && town.syncHouseDecor) town.syncHouseDecor();
+  if (town && town.syncHouseDecor) town.syncHouseDecor();
   hud.updateHouseUI(saveState, (itemId) => {
     const arr = saveState.kayeHouse.placed;
     const idx = arr.indexOf(itemId);
@@ -73,15 +74,14 @@ function refreshQuestUI() {
     refreshQuestUI();
   });
   hud.updateOutfitsUI(saveState, (id, spendGold) => {
-    if (spendGold && saveState.gold >= 60) saveState.gold -= 60;
+    if (spendGold && saveState.gold < 60) return;
+    if (spendGold) saveState.gold -= 60;
     if (!saveState.outfits.unlocked.includes(id)) saveState.outfits.unlocked.push(id);
     saveState.outfits.equipped = id;
     persistSaveState(saveState);
     refreshQuestUI();
   });
 }
-refreshQuestUI();
-refreshQuestUI();
 
 // Terrain
 const terrain = createTerrain(texLib);
@@ -93,10 +93,10 @@ const landmarks = [];
 const interactables = [];
 
 // Stage 2: Oakhaven Medieval Town (30 varied enterable furnished houses, Bob, townspeople, pigeons)
-const town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables, saveState, refreshQuestUI);
+town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables, saveState, refreshQuestUI);
 cameraColliders.push(town.townGroup);
-const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks, saveState, refreshQuestUI);
-const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables, saveState, refreshQuestUI);
+const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks, saveState, refreshQuestUI, physics);
+const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables, saveState, refreshQuestUI, physics);
 
 // Stage 3: Reflective River, Arched Bridge, Dense Elven Forest & Whispering Leaf Pub/Café
 const nature = createRiverBridgeAndForest(scene, texLib, physics, env, landmarks, interactables, saveState, refreshQuestUI);
@@ -118,6 +118,7 @@ cameraColliders.push(mountains.group);
 
 // Feature 8: Rideable Royal Mount
 const mount = createMount(scene, landmarks, interactables);
+let mountVelY = 0;
 const mountInteract = {
   pos: mount.pos,
   radius: 3.4,
@@ -129,7 +130,9 @@ const mountInteract = {
     pl.lieDown = false;
     pl.sitTarget = null;
     if (!pl.ridingMount) {
+      mountVelY = pl.velY;
       pl.pos.x += 1.4;
+      physics.resolveHorizontal(pl.pos, 0.42, 1.65);
     }
   },
 };
@@ -186,7 +189,7 @@ window.addEventListener('keydown', (e) => {
   const code = e.code;
   if (code === 'Tab') {
     e.preventDefault();
-    hud.toggleMap();
+    if (!hud.photoMode) hud.toggleMap();
     return;
   }
   if (code === 'Escape') {
@@ -228,15 +231,21 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (code === 'KeyR') {
+    if (player.ridingDragon) return;
     if (player.ridingMount) {
       mountInteract.onInteract(player);
-    } else if (player.pos.distanceTo(mount.pos) < 12) {
+    } else if (player.pos.distanceTo(mount.pos) < 3.6) {
+      mountInteract.onInteract(player);
+    } else if (player.pos.distanceTo(mount.pos) < 18) {
       mount.pos.copy(player.pos).add(new THREE.Vector3(1.5, 0, 0));
+      physics.resolveHorizontal(mount.pos, 0.72, 2.0);
       mount.pos.y = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y + 2, 1.5);
+      mountVelY = 0;
     }
     return;
   }
   if (code === 'KeyF') {
+    if (player.ridingMount || player.ridingDragon || player.sit) return;
     const nearest = getNearestInteractable();
     if (nearest && nearest.label.includes('Fish')) {
       nearest.onInteract(player, hud);
@@ -244,13 +253,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (code === 'KeyC') {
-    if (player.ridingDragon) return;
+    if (player.ridingDragon || player.ridingMount) return;
     player.crouch = !player.crouch;
     if (player.crouch) player.lieDown = false;
     player.sit = false;
     player.sitTarget = null;
   } else if (code === 'KeyX') {
-    if (player.ridingDragon) return;
+    if (player.ridingDragon || player.ridingMount) return;
     player.lieDown = !player.lieDown;
     if (player.lieDown) player.crouch = false;
     player.sit = false;
@@ -296,7 +305,7 @@ hud.onStartClick(() => {
 });
 
 renderer.domElement.addEventListener('click', () => {
-  if (!hud.mapOpen && !hud.dialogueOpen && !hud.isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
+  if (!hud.photoMode && !hud.mapOpen && !hud.dialogueOpen && !hud.isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
     tryPointerLock();
   }
 });
@@ -323,6 +332,8 @@ function handleInteract() {
     mountains.setFlyingState(false);
     const gy = physics.getGroundY(mountains.dragon.position.x + 5, mountains.dragon.position.z, mountains.dragon.position.y + 4, 2);
     player.pos.set(mountains.dragon.position.x + 5, gy, mountains.dragon.position.z);
+    physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
+    player.pos.y = physics.getGroundY(player.pos.x, player.pos.z, player.pos.y + 1, 2);
     player.velY = 0;
     return;
   }
@@ -357,19 +368,21 @@ function animate() {
   const dt = Math.min(0.05, clock.getDelta());
 
   if (hud.photoMode) {
-    const fSpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 22 : 10;
-    const sinY = Math.sin(camCtrl.yaw);
-    const cosY = Math.cos(camCtrl.yaw);
-    let mx = 0, mz = 0, my = 0;
-    if (keys['KeyW']) mz -= 1;
-    if (keys['KeyS']) mz += 1;
-    if (keys['KeyA']) mx -= 1;
-    if (keys['KeyD']) mx += 1;
-    if (keys['Space']) my += 1;
-    if (keys['KeyC']) my -= 1;
-    photoCam.pos.x += (mx * cosY + mz * sinY) * fSpeed * dt;
-    photoCam.pos.z += (-mx * sinY + mz * cosY) * fSpeed * dt;
-    photoCam.pos.y += my * fSpeed * dt;
+    if (!hud.dialogueOpen && !hud.mapOpen && !hud.isAnyModalOpen()) {
+      const fSpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 22 : 10;
+      const sinY = Math.sin(camCtrl.yaw);
+      const cosY = Math.cos(camCtrl.yaw);
+      let mx = 0, mz = 0, my = 0;
+      if (keys['KeyW']) mz -= 1;
+      if (keys['KeyS']) mz += 1;
+      if (keys['KeyA']) mx -= 1;
+      if (keys['KeyD']) mx += 1;
+      if (keys['Space']) my += 1;
+      if (keys['KeyC']) my -= 1;
+      photoCam.pos.x += (mx * cosY + mz * sinY) * fSpeed * dt;
+      photoCam.pos.z += (-mx * sinY + mz * cosY) * fSpeed * dt;
+      photoCam.pos.y += my * fSpeed * dt;
+    }
     const lookDir = new THREE.Vector3(
       -Math.sin(camCtrl.yaw) * Math.cos(camCtrl.pitch),
       -Math.sin(camCtrl.pitch),
@@ -441,9 +454,10 @@ function animate() {
       if (keys['Space']) dPos.y += 18 * dt;
       if (keys['KeyC']) dPos.y -= 18 * dt;
     }
-    const minGround = getHeightAt(dPos.x, dPos.z) + 1.5;
+    physics.resolveHorizontal(dPos, 2.2, 4.0);
     dPos.x = THREE.MathUtils.clamp(dPos.x, -390, 390);
     dPos.z = THREE.MathUtils.clamp(dPos.z, -390, 390);
+    const minGround = physics.getGroundY(dPos.x, dPos.z, dPos.y, 1.5) + 1.2;
     dPos.y = THREE.MathUtils.clamp(dPos.y, minGround, 320);
     mountains.dragon.rotation.y = player.yaw;
     player.pos.set(dPos.x, dPos.y + 4.0, dPos.z);
@@ -467,7 +481,23 @@ function animate() {
     mountInteract.active = false;
   } else {
     mountInteract.active = true;
-    mount.updateAnimation(dt, 0, true);
+    const mPrevY = mount.pos.y;
+    const mGroundCheck = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y, 1.0, mPrevY);
+    let mountGrounded = true;
+    if (mount.pos.y > mGroundCheck) {
+      mountVelY -= 22.0 * dt;
+      mount.pos.y += mountVelY * dt;
+      const mGroundY = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y, 1.0, mPrevY);
+      if (mount.pos.y <= mGroundY) {
+        mount.pos.y = mGroundY;
+        mountVelY = 0;
+      } else if (mount.pos.y > mGroundY + 0.12) {
+        mountGrounded = false;
+      }
+    } else {
+      mountVelY = 0;
+    }
+    mount.updateAnimation(dt, 0, mountGrounded);
     if (!player.sit) {
       physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
 
@@ -514,6 +544,9 @@ function animate() {
   mountains.update(dt, clock.elapsedTime);
   camCtrl.update(dt, player.pos, cameraColliders, (x, z, y) => physics.getGroundY(x, z, y, 0.5));
   env.update(dt, player.pos);
+
+  mount.landmark.x = mount.pos.x;
+  mount.landmark.z = mount.pos.z;
 
   // HUD updates
   hudTick += dt;

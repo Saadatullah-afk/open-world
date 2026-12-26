@@ -103,7 +103,8 @@ export function createMount(scene, landmarks, interactables) {
   const startZ = -8;
   root.position.set(startX, getHeightAt(startX, startZ), startZ);
   scene.add(root);
-  landmarks.push({ x: startX, z: startZ, color: '#c48148', size: 5 });
+  const landmark = { x: startX, z: startZ, color: '#c48148', size: 5 };
+  landmarks.push(landmark);
 
   let phase = 0;
 
@@ -143,5 +144,5 @@ export function createMount(scene, landmarks, interactables) {
     }
   }
 
-  return { root, pos: root.position, updateAnimation };
+  return { root, pos: root.position, landmark, updateAnimation };
 }

@@ -280,7 +280,12 @@ export class HudSystem {
     };
     document.getElementById('btn-controls').onclick = (e) => {
       e.stopPropagation();
-      this.controlsModal.classList.toggle('visible');
+      const open = !this.controlsModal.classList.contains('visible');
+      if (open) {
+        this.closeModals();
+        if (this.mapOpen) this.toggleMap(false);
+      }
+      this.controlsModal.classList.toggle('visible', open);
     };
     document.getElementById('btn-close-controls').onclick = (e) => {
       e.stopPropagation();
@@ -301,6 +306,10 @@ export class HudSystem {
 
   toggleQuests(force) {
     const open = force !== undefined ? force : !this.questsModal.classList.contains('visible');
+    if (open) {
+      this.closeModals();
+      if (this.mapOpen) this.toggleMap(false);
+    }
     this.questsModal.classList.toggle('visible', open);
     if (open && document.pointerLockElement) {
       document.exitPointerLock();
@@ -349,7 +358,9 @@ export class HudSystem {
   }
 
   toggleMap(force) {
-    this.mapOpen = force !== undefined ? force : !this.mapOpen;
+    const open = force !== undefined ? force : !this.mapOpen;
+    if (open) this.closeModals();
+    this.mapOpen = open;
     this.worldMapOverlay.classList.toggle('visible', this.mapOpen);
     if (this.mapOpen && document.pointerLockElement) {
       document.exitPointerLock();
@@ -401,6 +412,7 @@ export class HudSystem {
       document.getElementById('quest-tracker'),
       document.querySelector('.bottom-left-hud'),
       document.getElementById('posture-badge'),
+      document.getElementById('interact-prompt'),
     ];
     for (const el of els) {
       if (el) el.style.opacity = hidden ? '0' : '1';
@@ -414,6 +426,10 @@ export class HudSystem {
 
   toggleHouseDecor(force) {
     const open = force !== undefined ? force : !this.houseModal.classList.contains('visible');
+    if (open) {
+      this.closeModals();
+      if (this.mapOpen) this.toggleMap(false);
+    }
     this.houseModal.classList.toggle('visible', open);
     if (open && document.pointerLockElement) {
       document.exitPointerLock();
@@ -448,6 +464,10 @@ export class HudSystem {
 
   toggleOutfits(force) {
     const open = force !== undefined ? force : !this.outfitsModal.classList.contains('visible');
+    if (open) {
+      this.closeModals();
+      if (this.mapOpen) this.toggleMap(false);
+    }
     this.outfitsModal.classList.toggle('visible', open);
     if (open && document.pointerLockElement) {
       document.exitPointerLock();

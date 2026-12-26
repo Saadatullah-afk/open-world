@@ -156,26 +156,21 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   rodGroup.visible = false;
   bridgeGroup.add(rodGroup);
 
+  const fishSpotPos = new THREE.Vector3(148, fishSpotY, -2.6);
   let fishingTimer = 0;
+  let activeFishing = null;
   interactables.push({
-    pos: new THREE.Vector3(148, fishSpotY, -2.6),
+    pos: fishSpotPos,
     radius: 3.6,
     label: 'Fish from Bridge (E / F)',
     onInteract: (player, hud) => {
       if (fishingTimer > 0) return;
-      fishingTimer = 1.4;
+      fishingTimer = 1.2;
       rodGroup.visible = true;
-      player.petTimer = 1.4;
+      player.petTimer = 1.2;
       const catches = ['Silverbrook Trout', 'Golden River Carp', 'Starlight Salmon'];
       const caught = catches[Math.floor(Math.random() * catches.length)];
-      setTimeout(() => {
-        rodGroup.visible = false;
-        saveState.inventory.fish += 1;
-        saveState.gold += 10;
-        persistSaveState(saveState);
-        if (onProgressChange) onProgressChange();
-        hud.openDialogue('Fishing', 'Silverbrook Bridge', `You reeled in a fresh ${caught}! (Fish: ${saveState.inventory.fish}, +10g)`);
-      }, 1200);
+      activeFishing = { player, hud, caught };
     },
   });
 
@@ -750,6 +745,13 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
         if (ed.role === 'Elven Bartender') {
           const rId = 'rumor_moonpetal';
           const unlocked = saveState.quests.rumors.includes(rId);
+          if (!unlocked) {
+            saveState.quests.rumors.push(rId);
+            rumorMeshes[0].rg.visible = true;
+            rumorMeshes[0].item.active = true;
+            persistSaveState(saveState);
+            if (onProgressChange) onProgressChange();
+          }
           hud.openDialogue(
             ed.name,
             ed.role,
@@ -834,9 +836,27 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     texLib.waterNormal.offset.y = (time * 0.045) % 1;
     texLib.waterNormal.offset.x = Math.sin(time * 0.3) * 0.02;
 
-    if (fishingTimer > 0) {
-      fishingTimer = Math.max(0, fishingTimer - dt);
-      bobber.position.y = -fishSpotY + WATER_LEVEL + 0.12 + Math.sin(time * 14) * 0.08;
+    if (fishingTimer > 0 && activeFishing) {
+      if (activeFishing.player.pos.distanceTo(fishSpotPos) > 4.0) {
+        fishingTimer = 0;
+        rodGroup.visible = false;
+        activeFishing.player.petTimer = 0;
+        activeFishing = null;
+      } else {
+        fishingTimer -= dt;
+        bobber.position.y = -fishSpotY + WATER_LEVEL + 0.12 + Math.sin(time * 14) * 0.08;
+        if (fishingTimer <= 0) {
+          fishingTimer = 0;
+          rodGroup.visible = false;
+          const { hud, caught } = activeFishing;
+          activeFishing = null;
+          saveState.inventory.fish += 1;
+          saveState.gold += 10;
+          persistSaveState(saveState);
+          if (onProgressChange) onProgressChange();
+          hud.openDialogue('Fishing', 'Silverbrook Bridge', `You reeled in a fresh ${caught}! (Fish: ${saveState.inventory.fish}, +10g)`);
+        }
+      }
     }
 
     for (const hn of herbNodes) {

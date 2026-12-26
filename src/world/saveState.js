@@ -21,7 +21,7 @@ const DEFAULT_SAVE = {
     equipped: 'adventurer',
   },
   kayeHouse: {
-    placed: ['bed', 'rug', 'table'],
+    placed: ['armchair', 'bookcase'],
   },
 };
 
@@ -30,14 +30,15 @@ export function loadSaveState() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw);
+    const base = structuredClone(DEFAULT_SAVE);
     return {
-      ...structuredClone(DEFAULT_SAVE),
+      ...base,
       ...parsed,
-      quests: { ...DEFAULT_SAVE.quests, ...(parsed.quests || {}) },
+      quests: { ...base.quests, ...(parsed.quests || {}) },
       friendship: { ...(parsed.friendship || {}) },
-      inventory: { ...DEFAULT_SAVE.inventory, ...(parsed.inventory || {}) },
-      outfits: { ...DEFAULT_SAVE.outfits, ...(parsed.outfits || {}) },
-      kayeHouse: { ...DEFAULT_SAVE.kayeHouse, ...(parsed.kayeHouse || {}) },
+      inventory: { ...base.inventory, ...(parsed.inventory || {}) },
+      outfits: { ...base.outfits, ...(parsed.outfits || {}) },
+      kayeHouse: { ...base.kayeHouse, ...(parsed.kayeHouse || {}) },
     };
   } catch {
     return structuredClone(DEFAULT_SAVE);
