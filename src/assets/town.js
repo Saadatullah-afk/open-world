@@ -19,7 +19,7 @@ function localToWorld(ox, oy, oz, lx, ly, lz, rotY) {
   };
 }
 
-export function createMedievalTown(scene, texLib, physics, env, landmarks, interactables) {
+export function createMedievalTown(scene, texLib, physics, env, landmarks, interactables, saveState = null, onProgressChange = null) {
   const townGroup = new THREE.Group();
   townGroup.name = 'OakhavenTown';
   const r = seeded(777);
@@ -442,6 +442,209 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
 
   scene.add(townGroup);
 
+  // Feature 7: KAYE's Own Decoratable Cottage (at x: 10.5, z: 27.5, facing -X onto South Avenue)
+  const khX = 10.5;
+  const khZ = 27.5;
+  const khY = getHeightAt(khX, khZ);
+  const khRot = -Math.PI / 2;
+  const khGroup = new THREE.Group();
+  khGroup.position.set(khX, khY, khZ);
+  khGroup.rotation.y = khRot;
+
+  const khW = 7.6;
+  const khD = 7.0;
+  const khH = 3.7;
+  const khWallT = 0.28;
+  const khDoorW = 1.7;
+  const khDoorH = 2.5;
+
+  const khPlinth = new THREE.Mesh(new THREE.BoxGeometry(khW + 0.3, 0.24, khD + 0.3), stoneMat);
+  khPlinth.position.y = 0.12;
+  khGroup.add(khPlinth);
+  const khFloor = new THREE.Mesh(new THREE.BoxGeometry(khW - 0.1, 0.08, khD - 0.1), woodMat);
+  khFloor.position.y = 0.25;
+  khFloor.receiveShadow = true;
+  khGroup.add(khFloor);
+  physics.addRotatedFloor(khX, khZ, khW, khD, khRot, khY + 0.29);
+
+  // Back & side walls
+  const khBack = new THREE.Mesh(new THREE.BoxGeometry(khW, khH, khWallT), plasterMat);
+  khBack.position.set(0, 0.24 + khH / 2, -khD / 2 + khWallT / 2);
+  khBack.castShadow = true;
+  khGroup.add(khBack);
+  const khBw = localToWorld(khX, khY, khZ, 0, 0.24, -khD / 2 + khWallT / 2, khRot);
+  physics.addOrientedBox(khBw.x, khBw.y, khBw.z, khW, khH, khWallT, khRot);
+
+  for (const s of [-1, 1]) {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(khWallT, khH, khD), plasterMat);
+    sw.position.set(s * (khW / 2 - khWallT / 2), 0.24 + khH / 2, 0);
+    sw.castShadow = true;
+    khGroup.add(sw);
+    const sww = localToWorld(khX, khY, khZ, s * (khW / 2 - khWallT / 2), 0.24, 0, khRot);
+    physics.addOrientedBox(sww.x, sww.y, sww.z, khWallT, khH, khD, khRot);
+  }
+
+  // Front wall with open doorway
+  const khSegW = (khW - khDoorW) / 2;
+  for (const s of [-1, 1]) {
+    const lx = s * (khDoorW / 2 + khSegW / 2);
+    const fs = new THREE.Mesh(new THREE.BoxGeometry(khSegW, khH, khWallT), plasterMat);
+    fs.position.set(lx, 0.24 + khH / 2, khD / 2 - khWallT / 2);
+    fs.castShadow = true;
+    khGroup.add(fs);
+    const fsw = localToWorld(khX, khY, khZ, lx, 0.24, khD / 2 - khWallT / 2, khRot);
+    physics.addOrientedBox(fsw.x, fsw.y, fsw.z, khSegW, khH, khWallT, khRot);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.08), windowGlassMat);
+    win.position.set(lx, 0.24 + khH * 0.55, khD / 2 + 0.02);
+    khGroup.add(win);
+  }
+  const khLintel = new THREE.Mesh(new THREE.BoxGeometry(khDoorW, khH - khDoorH, khWallT), plasterMat);
+  khLintel.position.set(0, 0.24 + khDoorH + (khH - khDoorH) / 2, khD / 2 - khWallT / 2);
+  khGroup.add(khLintel);
+
+  // Roof + Gables
+  const khRoofH = 2.4;
+  const khSlopeLen = Math.hypot(khW / 2 + 0.45, khRoofH);
+  const khSlopeAng = Math.atan2(khRoofH, khW / 2 + 0.45);
+  for (const s of [-1, 1]) {
+    const sl = new THREE.Mesh(new THREE.BoxGeometry(khSlopeLen, 0.18, khD + 0.8), roofMats[2]);
+    sl.position.set(s * ((khW / 2 + 0.45) / 2), 0.24 + khH + khRoofH / 2, 0);
+    sl.rotation.z = -s * khSlopeAng;
+    sl.castShadow = true;
+    khGroup.add(sl);
+  }
+  const khGableShape = new THREE.Shape();
+  khGableShape.moveTo(-khW / 2, 0);
+  khGableShape.lineTo(khW / 2, 0);
+  khGableShape.lineTo(0, khRoofH);
+  khGableShape.closePath();
+  const khGableGeo = new THREE.ShapeGeometry(khGableShape);
+  for (const gz of [-khD / 2 + 0.14, khD / 2 - 0.14]) {
+    const gb = new THREE.Mesh(khGableGeo, plasterMat);
+    gb.position.set(0, 0.24 + khH, gz);
+    if (gz < 0) gb.rotation.y = Math.PI;
+    khGroup.add(gb);
+  }
+
+  // Gold Home Plaque above door
+  const plaque = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.35, 0.1),
+    new THREE.MeshStandardMaterial({ color: '#e5bc53', metalness: 0.7, roughness: 0.3 })
+  );
+  plaque.position.set(0, 0.24 + khDoorH + 0.35, khD / 2 + 0.08);
+  khGroup.add(plaque);
+
+  // Cozy base interior (bed + rug + table) + Toggleable Decorated Furniture & Keepsakes
+  const decorMeshes = {};
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#f2c95c', roughness: 0.25, metalness: 0.85 });
+
+  // 1. Velvet Armchair
+  const chair = new THREE.Group();
+  const cBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.9), rugMats[0]);
+  cBase.position.y = 0.5;
+  const cBack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.75, 0.2), rugMats[0]);
+  cBack.position.set(0, 0.9, -0.35);
+  chair.add(cBase, cBack);
+  chair.position.set(-2.0, 0.0, 1.2);
+  khGroup.add(chair);
+  decorMeshes.armchair = chair;
+
+  // 2. Grand Bookcase
+  const bookcase = new THREE.Group();
+  const bkFrame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.1, 0.5), darkTimberMat);
+  bkFrame.position.y = 1.32;
+  bookcase.add(bkFrame);
+  for (let b = 0; b < 5; b++) {
+    const book = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.36, 0.32),
+      new THREE.MeshStandardMaterial({ color: ['#c44536', '#2a6f97', '#588157', '#d9a441', '#7b4b94'][b] })
+    );
+    book.position.set(-0.52 + b * 0.26, 1.48, 0.14);
+    bookcase.add(book);
+  }
+  bookcase.position.set(-2.2, 0, -2.8);
+  khGroup.add(bookcase);
+  decorMeshes.bookcase = bookcase;
+
+  // 3. Crystal Chandelier
+  const chandelier = new THREE.Group();
+  const chRing = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.05, 8, 16), goldMat);
+  chRing.rotation.x = Math.PI / 2;
+  const chLight = new THREE.PointLight('#ffdca8', 1.4, 12, 1.4);
+  chandelier.add(chRing, chLight);
+  chandelier.position.set(0, 3.2, 0);
+  khGroup.add(chandelier);
+  decorMeshes.chandelier = chandelier;
+
+  // 4. Bob's Lucky Bell Stand (Keepsake)
+  const bellStand = new THREE.Group();
+  const ped1 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.9, 10), woodMat);
+  ped1.position.y = 0.72;
+  const bell = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.26, 12), goldMat);
+  bell.position.y = 1.32;
+  bellStand.add(ped1, bell);
+  bellStand.position.set(2.2, 0, 1.8);
+  khGroup.add(bellStand);
+  decorMeshes.bellStand = bellStand;
+
+  // 5. Moonpetal Vase (Keepsake)
+  const vaseGroup = new THREE.Group();
+  const ped2 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.9, 10), woodMat);
+  ped2.position.y = 0.72;
+  const blossom = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.18, 0),
+    new THREE.MeshStandardMaterial({ color: '#c49bff', emissive: '#7b4be0', emissiveIntensity: 0.7 })
+  );
+  blossom.position.y = 1.35;
+  vaseGroup.add(ped2, blossom);
+  vaseGroup.position.set(2.2, 0, -2.5);
+  khGroup.add(vaseGroup);
+  decorMeshes.moonpetalVase = vaseGroup;
+
+  // 6. Dragon Scale Trophy (Keepsake)
+  const trophy = new THREE.Group();
+  const ped3 = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.95, 10), stoneMat);
+  ped3.position.y = 0.75;
+  const scaleGem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.25, 1),
+    new THREE.MeshStandardMaterial({ color: '#dff2ff', emissive: '#5ac8fa', emissiveIntensity: 0.55 })
+  );
+  scaleGem.position.y = 1.45;
+  trophy.add(ped3, scaleGem);
+  trophy.position.set(0, 0, -2.6);
+  khGroup.add(trophy);
+  decorMeshes.dragonTrophy = trophy;
+
+  // Default Rug & Bed inside KAYE's house
+  const khRug = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.03, 3.0), rugMats[1]);
+  khRug.position.set(0, 0.3, 0.2);
+  khGroup.add(khRug);
+  const khBed = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 2.1), woodMat);
+  khBed.position.set(2.3, 0.5, -0.5);
+  khGroup.add(khBed);
+
+  function syncHouseDecor() {
+    const placed = saveState?.kayeHouse?.placed || [];
+    for (const [k, m] of Object.entries(decorMeshes)) {
+      m.visible = placed.includes(k);
+    }
+  }
+  syncHouseDecor();
+
+  // Decorate Workbench inside KAYE's House
+  const wbPos = localToWorld(khX, khY + 0.3, khZ, -1.8, 0, 0, khRot);
+  interactables.push({
+    pos: new THREE.Vector3(wbPos.x, wbPos.y, wbPos.z),
+    radius: 3.4,
+    label: "Decorate KAYE's House (E / B)",
+    onInteract: (_player, hud) => {
+      if (hud.toggleHouseDecor) hud.toggleHouseDecor(true);
+    },
+  });
+
+  townGroup.add(khGroup);
+  landmarks.push({ x: khX, z: khZ, color: '#ff70c8', size: 6 });
+
   function update(dt) {
     const closed = env.isNight();
     for (const sd of shopDoors) {
@@ -455,5 +658,5 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     }
   }
 
-  return { townGroup, housesMeta, rooftopPerches, update };
+  return { townGroup, housesMeta, rooftopPerches, update, syncHouseDecor, kayeHomePos: new THREE.Vector3(khX - 4.8, khY, khZ) };
 }

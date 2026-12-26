@@ -62,6 +62,15 @@ function refreshQuestUI() {
   }
   hud.updateQuestUI(saveState, obj);
   if (kaye) kaye.setOutfit(saveState.outfits.equipped || 'adventurer');
+  if (typeof town !== 'undefined' && town.syncHouseDecor) town.syncHouseDecor();
+  hud.updateHouseUI(saveState, (itemId) => {
+    const arr = saveState.kayeHouse.placed;
+    const idx = arr.indexOf(itemId);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(itemId);
+    persistSaveState(saveState);
+    refreshQuestUI();
+  });
   hud.updateOutfitsUI(saveState, (id, spendGold) => {
     if (spendGold && saveState.gold >= 60) saveState.gold -= 60;
     if (!saveState.outfits.unlocked.includes(id)) saveState.outfits.unlocked.push(id);
@@ -83,7 +92,7 @@ const landmarks = [];
 const interactables = [];
 
 // Stage 2: Oakhaven Medieval Town (30 varied enterable furnished houses, Bob, townspeople, pigeons)
-const town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables);
+const town = createMedievalTown(scene, texLib, physics, env, landmarks, interactables, saveState, refreshQuestUI);
 cameraColliders.push(town.townGroup);
 const bobCat = createBobCat(scene, town.housesMeta, interactables, landmarks, saveState, refreshQuestUI);
 const townsfolk = createTownspeopleAndPigeons(scene, town.housesMeta, town.rooftopPerches, env, interactables, saveState, refreshQuestUI);
@@ -157,6 +166,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (code === 'KeyO') {
     hud.toggleOutfits();
+    return;
+  }
+  if (code === 'KeyB') {
+    hud.toggleHouseDecor();
     return;
   }
   if (code === 'KeyF') {

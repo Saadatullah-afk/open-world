@@ -17,6 +17,7 @@ export class HudSystem {
       </div>
 
       <div class="top-right-controls">
+        <button class="hud-pill-btn" id="btn-house">Home (B)</button>
         <button class="hud-pill-btn" id="btn-outfits">Outfits (O)</button>
         <button class="hud-pill-btn" id="btn-quests">Quests (J)</button>
         <button class="hud-pill-btn" id="btn-map">Map (Tab)</button>
@@ -91,6 +92,14 @@ export class HudSystem {
         </div>
       </div>
 
+      <div class="controls-modal" id="house-modal">
+        <div class="controls-card">
+          <h3>KAYE's Cottage — Decorate</h3>
+          <div id="house-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+          <button class="dialogue-btn" id="btn-close-house">Close (B)</button>
+        </div>
+      </div>
+
       <div class="controls-modal" id="outfits-modal">
         <div class="controls-card">
           <h3>KAYE's Wardrobe</h3>
@@ -121,6 +130,7 @@ export class HudSystem {
             <strong>E</strong><span>Interact / Talk / Sit / Pet</span>
             <strong>J</strong><span>Quest Journal & Keepsakes</span>
             <strong>O</strong><span>Wardrobe / Outfits</span>
+            <strong>B</strong><span>Decorate KAYE's House</span>
             <strong>F</strong><span>Cast Fishing Rod (on Bridge)</span>
             <strong>Tab</strong><span>Open / Close World Map</span>
           </div>
@@ -160,6 +170,8 @@ export class HudSystem {
     this.questsModal = document.getElementById('quests-modal');
     this.outfitsModal = document.getElementById('outfits-modal');
     this.outfitsList = document.getElementById('outfits-list');
+    this.houseModal = document.getElementById('house-modal');
+    this.houseList = document.getElementById('house-list');
     this.questsList = document.getElementById('quests-list');
     this.hudGold = document.getElementById('hud-gold');
     this.qtBody = document.getElementById('qt-body');
@@ -208,6 +220,14 @@ export class HudSystem {
     document.getElementById('btn-close-map').onclick = (e) => {
       e.stopPropagation();
       this.toggleMap(false);
+    };
+    document.getElementById('btn-house').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleHouseDecor();
+    };
+    document.getElementById('btn-close-house').onclick = (e) => {
+      e.stopPropagation();
+      this.toggleHouseDecor(false);
     };
     document.getElementById('btn-outfits').onclick = (e) => {
       e.stopPropagation();
@@ -317,7 +337,8 @@ export class HudSystem {
     return (
       this.questsModal.classList.contains('visible') ||
       this.controlsModal.classList.contains('visible') ||
-      this.outfitsModal.classList.contains('visible')
+      this.outfitsModal.classList.contains('visible') ||
+      this.houseModal.classList.contains('visible')
     );
   }
 
@@ -325,6 +346,41 @@ export class HudSystem {
     this.questsModal.classList.remove('visible');
     this.controlsModal.classList.remove('visible');
     this.outfitsModal.classList.remove('visible');
+    this.houseModal.classList.remove('visible');
+  }
+
+  toggleHouseDecor(force) {
+    const open = force !== undefined ? force : !this.houseModal.classList.contains('visible');
+    this.houseModal.classList.toggle('visible', open);
+    if (open && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }
+
+  updateHouseUI(saveState, onToggleItem) {
+    if (!this.houseList) return;
+    const items = [
+      { id: 'armchair', name: 'Velvet Armchair', cost: 0 },
+      { id: 'bookcase', name: 'Oak Bookcase', cost: 0 },
+      { id: 'chandelier', name: 'Golden Chandelier', cost: 15 },
+      { id: 'bellStand', name: "Bob's Lucky Bell Stand", cost: 0 },
+      { id: 'moonpetalVase', name: 'Moonpetal Crystal Vase', cost: 0 },
+      { id: 'dragonTrophy', name: 'White Dragon Scale Trophy', cost: 0 },
+    ];
+    const placed = saveState.kayeHouse.placed || [];
+    this.houseList.innerHTML = '';
+    for (const it of items) {
+      const isPlaced = placed.includes(it.id);
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid rgba(240,207,123,0.28); border-radius:8px; background:rgba(255,255,255,0.04);';
+      row.innerHTML = `<div><strong style="color:var(--gold); font-size:13px;">${it.name}</strong><div style="font-size:11px; color:var(--text-muted);">${isPlaced ? 'Placed in Cottage' : 'Stored'}</div></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'dialogue-btn';
+      btn.textContent = isPlaced ? 'Remove' : 'Place';
+      btn.onclick = () => onToggleItem(it.id);
+      row.appendChild(btn);
+      this.houseList.appendChild(row);
+    }
   }
 
   toggleOutfits(force) {
