@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getHeightAt } from '../world/terrain.js';
 
-export function createMount(scene, landmarks, interactables) {
+export function createMount(scene, landmarks, interactables, physics = null) {
   const root = new THREE.Group();
   root.name = 'RoyalMount';
 
@@ -106,43 +106,103 @@ export function createMount(scene, landmarks, interactables) {
   const landmark = { x: startX, z: startZ, color: '#c48148', size: 5 };
   landmarks.push(landmark);
 
-  let phase = 0;
-
-  function updateAnimation(dt, speed, grounded) {
-    phase += dt;
-    const moveRatio = Math.min(1, speed / 16);
-    if (!grounded) {
-      legs[0].hip.rotation.x = -0.45;
-      legs[1].hip.rotation.x = -0.35;
-      legs[2].hip.rotation.x = 0.45;
-      legs[3].hip.rotation.x = 0.35;
-      neckPivot.rotation.x = -0.15;
-    } else if (speed > 0.4) {
-      const freq = 7.5 + moveRatio * 6.5;
-      const amp = 0.42 + moveRatio * 0.35;
-      const f1 = Math.sin(phase * freq) * amp;
-      const f2 = Math.sin(phase * freq + 0.5) * amp;
-      const b1 = Math.sin(phase * freq + Math.PI) * amp;
-      const b2 = Math.sin(phase * freq + Math.PI + 0.5) * amp;
-      legs[0].hip.rotation.x = f1;
-      legs[1].hip.rotation.x = f2;
-      legs[2].hip.rotation.x = b1;
-      legs[3].hip.rotation.x = b2;
-      legs[0].knee.rotation.x = Math.max(0, -f1) * 0.7;
-      legs[1].knee.rotation.x = Math.max(0, -f2) * 0.7;
-      legs[2].knee.rotation.x = Math.max(0, -b1) * 0.7;
-      legs[3].knee.rotation.x = Math.max(0, -b2) * 0.7;
-      neckPivot.rotation.x = Math.sin(phase * freq) * 0.09;
-      tailPivot.rotation.x = 0.25 + moveRatio * 0.45 + Math.sin(phase * 8) * 0.12;
-    } else {
-      for (const l of legs) {
-        l.hip.rotation.x = THREE.MathUtils.damp(l.hip.rotation.x, 0, 10, dt);
-        l.knee.rotation.x = THREE.MathUtils.damp(l.knee.rotation.x, 0, 10, dt);
-      }
-      neckPivot.rotation.x = Math.sin(phase * 1.4) * 0.05;
-      tailPivot.rotation.x = Math.sin(phase * 2.2) * 0.08;
-    }
+  let colliderActive = true;
+  const collider = {
+    cx: startX,
+    minY: root.position.y,
+    maxY: root.position.y + 1.85,
+    cz: startZ,
+    hw: 0.44,
+    hd: 0.95,
+    c: 1,
+    s: 0,
+  };
+  if (physics && physics.orientedBoxColliders) {
+    physics.orientedBoxColliders.push(collider);
   }
 
-  return { root, pos: root.position, landmark, updateAnimation };
+  function syncCollider() {
+    if (!colliderActive) {
+      collider.maxY = -999;
+      return;
+    }
+    collider.cx = root.position.x;
+    collider.cz = root.position.z;
+    collider.minY = root.position.y;
+    collider.maxY = root.position.y + 1.85;
+    collider.c = Math.cos(root.rotation.y);
+    collider.s = Math.sin(root.rotation.y);
+  }
+
+  function setColliderActive(active) {
+    colliderActive = Boolean(active);
+    syncCollider();
+  }
+
+  let phase = 0;
+  let idleTime = 0;
+  let bodyBob = 0;
+
+  function updateAnimation(dt, speed, grounded, mounted) {
+    if (mounted !== undefined) {
+      colliderActive = !mounted;
+    }
+    syncCollider();
+
+    idleTime += dt;
+    const moveRatio = Math.min(1, speed / 16);
+    const targetHips = [0, 0, 0, 0];
+    const targetKnees = [0, 0, 0, 0];
+    let targetNeckX = Math.sin(idleTime * 1.4) * 0.05;
+    let targetTailX = Math.sin(idleTime * 2.2) * 0.08;
+    let targetBodyBob = Math.sin(idleTime * 1.4) * 0.008;
+
+    if (!grounded) {
+      targetHips[0] = -0.52;
+      targetHips[1] = -0.38;
+      targetHips[2] = 0.48;
+      targetHips[3] = 0.36;
+      targetKnees[0] = 0.62;
+      targetKnees[1] = 0.50;
+      targetKnees[2] = 0.32;
+      targetKnees[3] = 0.25;
+      targetNeckX = -0.18;
+      targetTailX = 0.52 + Math.sin(idleTime * 6.0) * 0.08;
+      targetBodyBob = 0.03;
+    } else if (speed > 0.4) {
+      const freq = 7.5 + moveRatio * 6.5;
+      phase += dt * freq;
+      const amp = 0.42 + moveRatio * 0.35;
+      const f1 = Math.sin(phase) * amp;
+      const f2 = Math.sin(phase + 0.5) * amp;
+      const b1 = Math.sin(phase + Math.PI) * amp;
+      const b2 = Math.sin(phase + Math.PI + 0.5) * amp;
+      targetHips[0] = f1;
+      targetHips[1] = f2;
+      targetHips[2] = b1;
+      targetHips[3] = b2;
+      targetKnees[0] = Math.max(0, -f1) * 0.7;
+      targetKnees[1] = Math.max(0, -f2) * 0.7;
+      targetKnees[2] = Math.max(0, -b1) * 0.7;
+      targetKnees[3] = Math.max(0, -b2) * 0.7;
+      targetNeckX = Math.sin(phase) * 0.09;
+      targetTailX = 0.25 + moveRatio * 0.45 + Math.sin(idleTime * 8.0) * 0.12;
+      targetBodyBob = Math.abs(Math.cos(phase)) * (0.02 + moveRatio * 0.035);
+    }
+
+    for (let i = 0; i < legs.length; i++) {
+      legs[i].hip.rotation.x = THREE.MathUtils.damp(legs[i].hip.rotation.x, targetHips[i], 14, dt);
+      legs[i].knee.rotation.x = THREE.MathUtils.damp(legs[i].knee.rotation.x, targetKnees[i], 14, dt);
+    }
+    neckPivot.rotation.x = THREE.MathUtils.damp(neckPivot.rotation.x, targetNeckX, 10, dt);
+    tailPivot.rotation.x = THREE.MathUtils.damp(tailPivot.rotation.x, targetTailX, 10, dt);
+    bodyBob = THREE.MathUtils.damp(bodyBob, targetBodyBob, 10, dt);
+    body.position.y = 1.18 + bodyBob;
+    saddle.position.y = 1.56 + bodyBob;
+    saddlePommel.position.y = 1.66 + bodyBob;
+    neckPivot.position.y = 1.38 + bodyBob;
+    tailPivot.position.y = 1.34 + bodyBob;
+  }
+
+  return { root, pos: root.position, landmark, updateAnimation, setColliderActive };
 }

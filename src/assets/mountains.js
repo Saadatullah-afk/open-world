@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getHeightAt } from '../world/terrain.js';
+import { getHeightAt, WATER_LEVEL } from '../world/terrain.js';
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -183,9 +183,19 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
     obj.userData.noCameraClip = true;
   });
   group.add(dragon);
-  const dragonRestBox = { minX: dx - 4.5, minY: dy, minZ: dz - 5.5, maxX: dx + 4.5, maxY: dy + 6, maxZ: dz + 7.5 };
-  physics.boxColliders.push(dragonRestBox);
-  landmarks.push({ x: dx, z: dz, color: '#eef7ff', size: 8 });
+  const dragonRestBox = {
+    cx: dx,
+    minY: dy,
+    maxY: dy + 6,
+    cz: dz,
+    hw: 3.5,
+    hd: 5.5,
+    c: 1,
+    s: 0,
+  };
+  physics.orientedBoxColliders.push(dragonRestBox);
+  const dragonLandmark = { x: dx, z: dz, color: '#eef7ff', size: 8 };
+  landmarks.push(dragonLandmark);
 
   let petWakeTimer = 0;
   let petCount = 0;
@@ -206,8 +216,8 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
   }
 
   const dragonInteract = {
-    pos: new THREE.Vector3(dx + 3.2, dy, dz + 5.5),
-    radius: 6.5,
+    pos: new THREE.Vector3(dx, dy, dz),
+    radius: 7.0,
     label: 'Pet the White Dragon',
     active: true,
     onInteract: (player, hud) => {
@@ -244,6 +254,32 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
     },
   };
   interactables.push(dragonInteract);
+
+  function syncRestState(groundY) {
+    const ry = dragon.rotation.y;
+    const cos = Math.cos(ry);
+    const sin = Math.sin(ry);
+    const toWorldXZ = (lx, lz) => [
+      dragon.position.x + lx * cos + lz * sin,
+      dragon.position.z - lx * sin + lz * cos,
+    ];
+
+    const [cx, cz] = toWorldXZ(0, 0.5);
+    dragonRestBox.cx = cx;
+    dragonRestBox.cz = cz;
+    dragonRestBox.minY = groundY;
+    dragonRestBox.maxY = groundY + 6;
+    dragonRestBox.c = cos;
+    dragonRestBox.s = sin;
+
+    const [hx, hz] = toWorldXZ(0, 4.0);
+    dragonInteract.pos.set(hx, groundY, hz);
+
+    dragonLandmark.x = dragon.position.x;
+    dragonLandmark.z = dragon.position.z;
+  }
+
+  syncRestState(dy);
 
   // Snow Clothes Expedition Chest at Dragon's Peak Sanctuary
   const snowChestX = -224;
@@ -325,6 +361,9 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
       pos.setY(i, y);
     }
     pos.needsUpdate = true;
+
+    dragonLandmark.x = dragon.position.x;
+    dragonLandmark.z = dragon.position.z;
   }
 
   function setFlyingState(flying) {
@@ -334,33 +373,11 @@ export function createSnowyMountainsAndDragon(scene, texLib, physics, landmarks,
       dragonRestBox.maxY = -999; // disable rest collider while flying
       return;
     }
-    const gy = physics.getGroundY(dragon.position.x, dragon.position.z, dragon.position.y + 4, 2);
+    const rawGround = physics.getGroundY(dragon.position.x, dragon.position.z, dragon.position.y + 2, 1.5);
+    const gy = Math.max(WATER_LEVEL + 0.8, rawGround);
     dragon.position.y = gy;
-
-    const ry = dragon.rotation.y;
-    const cos = Math.cos(ry);
-    const sin = Math.sin(ry);
-    const toWorldXZ = (lx, lz) => [
-      dragon.position.x + lx * cos + lz * sin,
-      dragon.position.z - lx * sin + lz * cos,
-    ];
-
-    const [hx, hz] = toWorldXZ(0, 5.5);
-    dragonInteract.pos.set(hx, gy, hz);
-
-    const corners = [
-      toWorldXZ(-4.5, -5.5),
-      toWorldXZ(4.5, -5.5),
-      toWorldXZ(-4.5, 7.5),
-      toWorldXZ(4.5, 7.5),
-    ];
-    dragonRestBox.minX = Math.min(...corners.map((c) => c[0]));
-    dragonRestBox.maxX = Math.max(...corners.map((c) => c[0]));
-    dragonRestBox.minZ = Math.min(...corners.map((c) => c[1]));
-    dragonRestBox.maxZ = Math.max(...corners.map((c) => c[1]));
-    dragonRestBox.minY = gy;
-    dragonRestBox.maxY = gy + 6;
+    syncRestState(gy);
   }
 
-  return { group, update, dragon, setFlyingState };
+  return { group, update, dragon, landmark: dragonLandmark, setFlyingState };
 }

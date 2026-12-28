@@ -32,17 +32,39 @@ function isPlainObject(val) {
 }
 
 function sanitizeStringArray(arr, fallback) {
-  if (!Array.isArray(arr)) return [...fallback];
-  return arr.filter((v) => typeof v === 'string');
+  const source = Array.isArray(arr) ? arr : fallback;
+  const seen = new Set();
+  const out = [];
+  for (const v of source) {
+    if (typeof v === 'string' && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function tryParseSave(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export function loadSaveState() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
-    if (!raw) return structuredClone(DEFAULT_SAVE);
-    const parsed = JSON.parse(raw);
+    let parsed = tryParseSave(SAVE_KEY);
+    let migratedFromLegacy = false;
+    if (!parsed) {
+      parsed = tryParseSave(LEGACY_SAVE_KEY);
+      if (parsed) migratedFromLegacy = true;
+    }
     const base = structuredClone(DEFAULT_SAVE);
-    if (!isPlainObject(parsed)) return base;
+    if (!parsed) return base;
 
     const pQuests = isPlainObject(parsed.quests) ? parsed.quests : {};
     const pInv = isPlainObject(parsed.inventory) ? parsed.inventory : {};
@@ -86,7 +108,7 @@ export function loadSaveState() {
       if (!owned.includes(id)) owned.push(id);
     }
 
-    return {
+    const state = {
       gold,
       quests: {
         bobStage,
@@ -121,6 +143,10 @@ export function loadSaveState() {
         owned,
       },
     };
+    if (migratedFromLegacy) {
+      persistSaveState(state);
+    }
+    return state;
   } catch {
     return structuredClone(DEFAULT_SAVE);
   }

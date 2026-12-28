@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import { createTextureLibrary } from './assets/textures.js';
-import { createTerrain, getHeightAt, getLocationInfo } from './world/terrain.js';
+import { createTerrain, getHeightAt, getLocationInfo, WATER_LEVEL } from './world/terrain.js';
 import { PhysicsWorld } from './world/physics.js';
 import { ThirdPersonCamera } from './world/camera.js';
 import { EnvironmentSystem } from './world/environment.js';
@@ -116,7 +116,7 @@ const mountains = createSnowyMountainsAndDragon(scene, texLib, physics, landmark
 });
 cameraColliders.push(mountains.group);
 
-function findSafeDismountPos(originPos, yaw, dist = 1.6) {
+function findSafeDismountPos(originPos, yaw, dist = 1.6, radius = 0.45, height = 1.65) {
   const angles = [yaw + Math.PI / 2, yaw - Math.PI / 2, yaw + Math.PI, yaw, 0, Math.PI / 2, -Math.PI / 2, Math.PI];
   for (const ang of angles) {
     const cand = new THREE.Vector3(
@@ -125,19 +125,32 @@ function findSafeDismountPos(originPos, yaw, dist = 1.6) {
       originPos.z + Math.cos(ang) * dist
     );
     const before = cand.clone();
-    physics.resolveHorizontal(cand, 0.45, 1.65);
+    physics.resolveHorizontal(cand, radius, height);
     if (cand.distanceTo(before) < 0.25) {
       cand.y = physics.getGroundY(cand.x, cand.z, originPos.y + 1.5, 1.5);
       return cand;
     }
   }
   const fallback = originPos.clone();
+  physics.resolveHorizontal(fallback, radius, height);
   fallback.y = physics.getGroundY(fallback.x, fallback.z, originPos.y + 1.5, 1.5);
   return fallback;
 }
 
+function moveAndResolveHorizontal(pos, dx, dz, radius, height) {
+  const dist = Math.hypot(dx, dz);
+  const steps = Math.max(1, Math.ceil(dist / 0.18));
+  const sx = dx / steps;
+  const sz = dz / steps;
+  for (let i = 0; i < steps; i++) {
+    pos.x += sx;
+    pos.z += sz;
+    physics.resolveHorizontal(pos, radius, height);
+  }
+}
+
 // Feature 8: Rideable Royal Mount
-const mount = createMount(scene, landmarks, interactables);
+const mount = createMount(scene, landmarks, interactables, physics);
 let mountVelY = 0;
 const mountInteract = {
   pos: mount.pos,
@@ -149,9 +162,14 @@ const mountInteract = {
     pl.crouch = false;
     pl.lieDown = false;
     pl.sitTarget = null;
-    if (!pl.ridingMount) {
+    if (pl.ridingMount) {
+      pl.velY = 0;
+      mount.setColliderActive(false);
+    } else {
       mountVelY = pl.velY;
-      pl.pos.copy(findSafeDismountPos(mount.pos, pl.yaw, 1.4));
+      pl.velY = 0;
+      mount.setColliderActive(true);
+      pl.pos.copy(findSafeDismountPos(mount.pos, pl.yaw, 1.75));
     }
   },
 };
@@ -210,9 +228,12 @@ window.addEventListener('blur', () => {
 window.addEventListener('keydown', (e) => {
   if (hud.isStartOpen()) return;
   const code = e.code;
-  if (code === 'Tab') {
+  if (code === 'Tab' || (code === 'KeyM' && !e.repeat)) {
     e.preventDefault();
-    if (!hud.photoMode && !hud.dialogueOpen) hud.toggleMap();
+    if (!hud.photoMode) {
+      if (hud.dialogueOpen) hud.closeDialogue();
+      hud.toggleMap();
+    }
     return;
   }
   if (code === 'Escape') {
@@ -262,7 +283,7 @@ window.addEventListener('keydown', (e) => {
     } else if (player.pos.distanceTo(mount.pos) < 3.6) {
       mountInteract.onInteract(player);
     } else if (player.pos.distanceTo(mount.pos) < 18) {
-      const targetPos = findSafeDismountPos(player.pos, player.yaw, 1.8);
+      const targetPos = findSafeDismountPos(player.pos, player.yaw, 1.8, 0.72, 2.0);
       mount.pos.copy(targetPos);
       mountVelY = 0;
     }
@@ -329,7 +350,7 @@ hud.onStartClick(() => {
 });
 
 renderer.domElement.addEventListener('click', () => {
-  if (!hud.photoMode && !hud.mapOpen && !hud.dialogueOpen && !hud.isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
+  if (!hud.isStartOpen() && !hud.photoMode && !hud.mapOpen && !hud.dialogueOpen && !hud.isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
     tryPointerLock();
   }
 });
@@ -369,7 +390,11 @@ function isPlayerSheltered(pos) {
 function handleInteract() {
   if (player.ridingDragon) {
     const dPos = mountains.dragon.position;
-    const groundAtDragon = physics.getGroundY(dPos.x, dPos.z, dPos.y + 2, 1.5);
+    const groundAtDragon = physics.getGroundY(dPos.x, dPos.z, dPos.y + 4, 2);
+    if (groundAtDragon < WATER_LEVEL) {
+      hud.openDialogue('Frostwing', 'Over Water', 'Fly over solid ground before landing and dismounting!');
+      return;
+    }
     if (dPos.y > groundAtDragon + 8.0) {
       hud.openDialogue('Frostwing', 'In Flight', 'Descend closer to the ground (hold C) before dismounting!');
       return;
@@ -377,7 +402,7 @@ function handleInteract() {
     player.ridingDragon = false;
     player.sit = false;
     mountains.setFlyingState(false);
-    player.pos.copy(findSafeDismountPos(dPos, player.yaw, 4.2));
+    player.pos.copy(findSafeDismountPos(dPos, player.yaw, 8.0));
     player.velY = 0;
     return;
   }
@@ -423,9 +448,14 @@ function animate() {
       if (keys['KeyD']) mx += 1;
       if (keys['Space']) my += 1;
       if (keys['KeyC']) my -= 1;
+      const mLen = Math.hypot(mx, mz);
+      if (mLen > 0) {
+        mx /= mLen;
+        mz /= mLen;
+      }
       photoCam.pos.x = THREE.MathUtils.clamp(photoCam.pos.x + (mx * cosY + mz * sinY) * fSpeed * dt, -395, 395);
       photoCam.pos.z = THREE.MathUtils.clamp(photoCam.pos.z + (-mx * sinY + mz * cosY) * fSpeed * dt, -395, 395);
-      const minPhotoY = physics.getGroundY(photoCam.pos.x, photoCam.pos.z, photoCam.pos.y, 1.0) + 0.5;
+      const minPhotoY = Math.max(WATER_LEVEL + 0.35, getHeightAt(photoCam.pos.x, photoCam.pos.z) + 0.5);
       photoCam.pos.y = THREE.MathUtils.clamp(photoCam.pos.y + my * fSpeed * dt, minPhotoY, 340);
     }
     const lookDir = new THREE.Vector3(
@@ -469,6 +499,8 @@ function animate() {
           ? 11.5
           : 6.0;
 
+  let stepX = 0;
+  let stepZ = 0;
   if (hasInput && (!player.sit || player.ridingMount || player.ridingDragon)) {
     const len = Math.hypot(moveX, moveZ);
     moveX /= len;
@@ -481,9 +513,8 @@ function animate() {
     const worldDZ = -moveX * sinY + moveZ * cosY;
 
     player.speed = THREE.MathUtils.damp(player.speed, maxSpeed, 10, dt);
-    const activePos = player.ridingDragon ? mountains.dragon.position : player.ridingMount ? mount.pos : player.pos;
-    activePos.x += worldDX * player.speed * dt;
-    activePos.z += worldDZ * player.speed * dt;
+    stepX = worldDX * player.speed * dt;
+    stepZ = worldDZ * player.speed * dt;
 
     const targetYaw = Math.atan2(worldDX, worldDZ);
     let diff = targetYaw - player.yaw;
@@ -501,17 +532,17 @@ function animate() {
       if (keys['Space']) dPos.y += 18 * dt;
       if (keys['KeyC']) dPos.y -= 18 * dt;
     }
-    physics.resolveHorizontal(dPos, 2.2, 4.0);
+    moveAndResolveHorizontal(dPos, stepX, stepZ, 2.2, 4.0);
     dPos.x = THREE.MathUtils.clamp(dPos.x, -390, 390);
     dPos.z = THREE.MathUtils.clamp(dPos.z, -390, 390);
-    const minGround = physics.getGroundY(dPos.x, dPos.z, dPos.y, 1.5) + 1.2;
+    const minGround = Math.max(WATER_LEVEL + 0.8, physics.getGroundY(dPos.x, dPos.z, dPos.y, 1.5) + 1.2);
     dPos.y = THREE.MathUtils.clamp(dPos.y, minGround, 320);
     mountains.dragon.rotation.y = player.yaw;
     player.pos.set(dPos.x, dPos.y + 4.45, dPos.z);
     player.grounded = false;
   } else if (player.ridingMount) {
     const prevY = mount.pos.y;
-    physics.resolveHorizontal(mount.pos, 0.72, 2.0);
+    moveAndResolveHorizontal(mount.pos, stepX, stepZ, 0.72, 2.0);
     player.velY -= 22.0 * dt;
     mount.pos.y += player.velY * dt;
     const groundY = physics.getGroundY(mount.pos.x, mount.pos.z, mount.pos.y, 1.0, prevY);
@@ -523,7 +554,7 @@ function animate() {
       player.grounded = false;
     }
     mount.root.rotation.y = player.yaw;
-    mount.updateAnimation(dt, player.speed, player.grounded);
+    mount.updateAnimation(dt, player.speed, player.grounded, true);
     player.pos.set(mount.pos.x, mount.pos.y + 1.05, mount.pos.z);
     mountInteract.active = false;
   } else {
@@ -545,9 +576,9 @@ function animate() {
       if (mount.pos.y < mGroundCheck) mount.pos.y = mGroundCheck;
       mountVelY = 0;
     }
-    mount.updateAnimation(dt, 0, mountGrounded);
+    mount.updateAnimation(dt, 0, mountGrounded, false);
     if (!player.sit) {
-      physics.resolveHorizontal(player.pos, 0.42, player.crouch ? 1.15 : 1.65);
+      moveAndResolveHorizontal(player.pos, stepX, stepZ, 0.42, player.crouch ? 1.15 : 1.65);
 
       const prevY = player.pos.y;
       player.velY -= 22.0 * dt;

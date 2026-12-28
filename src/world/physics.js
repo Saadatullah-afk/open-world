@@ -12,6 +12,7 @@ export class PhysicsWorld {
     this.orientedBoxColliders = [];
     this.floorSurfaces = [];
     this.rotatedFloors = [];
+    this._prevPositions = new WeakMap();
   }
 
   addBox(minX, minY, minZ, maxX, maxY, maxZ) {
@@ -52,20 +53,33 @@ export class PhysicsWorld {
   }
 
   /**
-   * Returns highest walkable ground Y at (x, z) that is <= max(feetY, prevY) + maxStepUp
-   * or catches thin floors when falling from above (prevY >= sy - 0.15 && feetY <= sy).
+   * Returns highest walkable ground Y at (x, z) that is <= prevY + maxStepUp
+   * or catches thin floors when falling from above (prevY >= sy - 0.15 && feetY <= sy),
+   * while preventing upward snapping through the undersides of bridges/balconies/upper floors.
    */
   getGroundY(x, z, feetY, maxStepUp = 0.85, prevY = feetY) {
     let bestY = getHeightAt(x, z);
-    const maxAllowed = Math.max(feetY, prevY) + maxStepUp;
+    const maxAllowed = prevY + maxStepUp;
+
+    const considerFloor = (sy) => {
+      if (sy <= bestY) return;
+      if (feetY >= sy || (prevY >= sy - 0.15 && feetY <= sy)) {
+        bestY = sy;
+        return;
+      }
+      // Below sy on both prevY and feetY: only allow grounded step-ups or smooth slopes, not jumping/moving under ceilings
+      if (sy <= maxAllowed && feetY <= prevY + 0.02) {
+        if (prevY <= bestY + 0.25 || sy - prevY <= 0.45) {
+          bestY = sy;
+        }
+      }
+    };
 
     for (let i = 0; i < this.floorSurfaces.length; i++) {
       const f = this.floorSurfaces[i];
       if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ) {
         const sy = typeof f.yOrFn === 'function' ? f.yOrFn(x, z) : f.yOrFn;
-        if ((sy <= maxAllowed || (prevY >= sy - 0.15 && feetY <= sy)) && sy > bestY) {
-          bestY = sy;
-        }
+        considerFloor(sy);
       }
     }
 
@@ -77,22 +91,17 @@ export class PhysicsWorld {
       const lz = dx * rf.s + dz * rf.c;
       if (lx >= -rf.hw && lx <= rf.hw && lz >= -rf.hd && lz <= rf.hd) {
         const sy = typeof rf.yOrFn === 'function' ? rf.yOrFn(x, z) : rf.yOrFn;
-        if ((sy <= maxAllowed || (prevY >= sy - 0.15 && feetY <= sy)) && sy > bestY) {
-          bestY = sy;
-        }
+        considerFloor(sy);
       }
     }
     return bestY;
   }
 
-  /**
-   * Resolves horizontal circle-vs-AABB and circle-vs-OBB collisions for a character at (pos.x, pos.y, pos.z)
-   */
-  resolveHorizontal(pos, radius = 0.42, height = 1.65) {
+  _resolveStep(pos, radius, height) {
     const feetY = pos.y + 0.15;
     const headY = pos.y + height;
 
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < this.boxColliders.length; i++) {
         const b = this.boxColliders[i];
         if (headY <= b.minY || feetY >= b.maxY) continue;
@@ -163,9 +172,63 @@ export class PhysicsWorld {
         }
       }
     }
+  }
+
+  /**
+   * Resolves horizontal circle-vs-AABB and circle-vs-OBB collisions for a character at (pos.x, pos.y, pos.z).
+   * Substeps movement in <= 0.15m increments to prevent tunneling through thin walls.
+   */
+  resolveHorizontal(pos, radius = 0.42, height = 1.65, prevPos = null) {
+    let startX = null;
+    let startZ = null;
+    let tracked = null;
+
+    if (prevPos) {
+      startX = prevPos.x;
+      startZ = prevPos.z;
+    } else {
+      tracked = this._prevPositions.get(pos);
+      if (tracked) {
+        const d = Math.hypot(pos.x - tracked.x, pos.z - tracked.z);
+        if (d <= 2.5) {
+          startX = tracked.x;
+          startZ = tracked.z;
+        }
+      }
+    }
+
+    if (startX !== null) {
+      const dx = pos.x - startX;
+      const dz = pos.z - startZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.0001) {
+        const maxStep = 0.15;
+        const steps = Math.min(24, Math.max(1, Math.ceil(dist / maxStep)));
+        const stepDX = dx / steps;
+        const stepDZ = dz / steps;
+        pos.x = startX;
+        pos.z = startZ;
+        for (let s = 0; s < steps; s++) {
+          pos.x += stepDX;
+          pos.z += stepDZ;
+          this._resolveStep(pos, radius, height);
+        }
+      } else {
+        this._resolveStep(pos, radius, height);
+      }
+    } else {
+      this._resolveStep(pos, radius, height);
+    }
 
     // World bounds clamp
     pos.x = Math.max(-405, Math.min(405, pos.x));
     pos.z = Math.max(-405, Math.min(405, pos.z));
+
+    if (tracked) {
+      tracked.x = pos.x;
+      tracked.z = pos.z;
+    } else {
+      this._prevPositions.set(pos, { x: pos.x, z: pos.z });
+    }
   }
 }

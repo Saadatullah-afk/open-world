@@ -220,7 +220,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
       title: 'Rumor: Sunken Silver Goblet',
       reward: 'Silverleaf Goblet',
       gold: 70,
-      x: 174,
+      x: 180,
       z: 30,
       color: '#7ee8ff',
     },
@@ -546,7 +546,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
   // Rumor Quests (unlocked by pub rumors!)
   const rumorMeshes = rumorDefs.map((rd) => {
     const rg = new THREE.Group();
-    const ry = getHeightAt(rd.x, rd.z) + 0.45;
+    const ry = Math.max(WATER_LEVEL + 0.45, getHeightAt(rd.x, rd.z) + 0.45);
     rg.position.set(rd.x, ry, rd.z);
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.28, 0),
@@ -806,7 +806,7 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
           hud.openDialogue(
             ed.name,
             `${ed.role} · Rumor Heard!`,
-            `${ed.line} By the way, I saw a Sunken Silver Goblet glinting near the east riverbank south of the bridge!`
+            `${ed.line} By the way, I saw a Sunken Silver Goblet glinting on the east shoreline just south of the bridge!`
           );
           return;
         }

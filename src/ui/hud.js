@@ -238,16 +238,43 @@ export class HudSystem {
     document.getElementById('btn-map').onclick = (e) => {
       e.stopPropagation();
       e.currentTarget.blur();
+      if (this.dialogueOpen) this.closeDialogue();
       this.toggleMap();
     };
+    const minimapWrap = document.querySelector('.minimap-wrap');
+    if (minimapWrap) {
+      minimapWrap.style.cursor = 'pointer';
+      minimapWrap.title = 'Open World Map (Tab)';
+      minimapWrap.onclick = (e) => {
+        e.stopPropagation();
+        if (this.dialogueOpen) this.closeDialogue();
+        this.toggleMap();
+      };
+    }
     document.getElementById('btn-close-map').onclick = (e) => {
       e.stopPropagation();
       e.currentTarget.blur();
       this.toggleMap(false);
     };
+    this.worldMapOverlay.addEventListener('click', (e) => {
+      if (e.target === this.worldMapOverlay) this.toggleMap(false);
+    });
+    this.houseModal.addEventListener('click', (e) => {
+      if (e.target === this.houseModal) this.toggleHouseDecor(false);
+    });
+    this.outfitsModal.addEventListener('click', (e) => {
+      if (e.target === this.outfitsModal) this.toggleOutfits(false);
+    });
+    this.questsModal.addEventListener('click', (e) => {
+      if (e.target === this.questsModal) this.toggleQuests(false);
+    });
+    this.controlsModal.addEventListener('click', (e) => {
+      if (e.target === this.controlsModal) this.controlsModal.classList.remove('visible');
+    });
     document.getElementById('btn-photo').onclick = (e) => {
       e.stopPropagation();
       e.currentTarget.blur();
+      if (this.dialogueOpen) this.closeDialogue();
       this.togglePhotoMode();
     };
     document.getElementById('btn-photo-exit').onclick = (e) => {
@@ -268,30 +295,40 @@ export class HudSystem {
     document.getElementById('btn-house').onclick = (e) => {
       e.stopPropagation();
       e.currentTarget.blur();
+      if (this.dialogueOpen) this.closeDialogue();
       this.toggleHouseDecor();
     };
     document.getElementById('btn-close-house').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.toggleHouseDecor(false);
     };
     document.getElementById('btn-outfits').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
+      if (this.dialogueOpen) this.closeDialogue();
       this.toggleOutfits();
     };
     document.getElementById('btn-close-outfits').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.toggleOutfits(false);
     };
     document.getElementById('btn-quests').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
+      if (this.dialogueOpen) this.closeDialogue();
       this.toggleQuests();
     };
     document.getElementById('btn-close-quests').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.toggleQuests(false);
     };
     document.getElementById('btn-controls').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
+      if (this.dialogueOpen) this.closeDialogue();
       const open = !this.controlsModal.classList.contains('visible');
       if (open) {
         if (this.photoMode) return;
@@ -305,16 +342,19 @@ export class HudSystem {
     };
     document.getElementById('btn-close-controls').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.controlsModal.classList.remove('visible');
     };
     document.getElementById('dlg-close').onclick = (e) => {
       e.stopPropagation();
+      e.currentTarget.blur();
       this.closeDialogue();
     };
   }
 
   onStartClick(cb) {
-    document.getElementById('btn-start-game').onclick = () => {
+    document.getElementById('btn-start-game').onclick = (e) => {
+      e.currentTarget?.blur?.();
       this.startOverlay.classList.add('hidden');
       cb();
     };
@@ -324,6 +364,7 @@ export class HudSystem {
     const open = force !== undefined ? force : !this.questsModal.classList.contains('visible');
     if (open) {
       if (this.photoMode) return;
+      if (this.dialogueOpen) this.closeDialogue();
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
     }
@@ -378,10 +419,14 @@ export class HudSystem {
     const open = force !== undefined ? force : !this.mapOpen;
     if (open) {
       if (this.photoMode) return;
+      if (this.dialogueOpen) this.closeDialogue();
       this.closeModals();
     }
     this.mapOpen = open;
     this.worldMapOverlay.classList.toggle('visible', this.mapOpen);
+    if (this.mapOpen && this._lastMapState) {
+      this.drawFullMap(this._lastMapState.playerPos, this._lastMapState.cameraYaw, this._lastMapState.landmarks);
+    }
     if (this.mapOpen && document.pointerLockElement) {
       document.exitPointerLock();
     }
@@ -433,21 +478,13 @@ export class HudSystem {
   togglePhotoMode(force) {
     this.photoMode = force !== undefined ? force : !this.photoMode;
     if (this.photoMode) {
+      if (this.dialogueOpen) this.closeDialogue();
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
       this.interactPrompt.classList.remove('visible');
     }
     this.photoBar.classList.toggle('visible', this.photoMode);
-    const topRight = document.querySelector('.top-right-controls');
-    if (topRight) {
-      topRight.style.pointerEvents = this.photoMode ? 'none' : '';
-      for (const btn of topRight.querySelectorAll('button')) {
-        btn.style.pointerEvents = this.photoMode ? 'none' : '';
-      }
-    }
-    if (!this.photoMode) {
-      this.setHudHidden(false);
-    }
+    this.setHudHidden(false);
     if (this.photoMode && document.pointerLockElement) {
       document.exitPointerLock();
     }
@@ -460,7 +497,6 @@ export class HudSystem {
     const interactEl = this.interactPrompt || document.getElementById('interact-prompt');
     const els = [
       document.getElementById('loc-banner'),
-      topRight,
       document.getElementById('quest-tracker'),
       document.querySelector('.bottom-left-hud'),
       document.getElementById('posture-badge'),
@@ -476,11 +512,17 @@ export class HudSystem {
       interactEl.classList.remove('visible');
     }
     if (topRight) {
-      const disableTopRight = hidden || this.photoMode;
-      topRight.style.pointerEvents = disableTopRight ? 'none' : '';
+      const hideTopRight = hidden || this.photoMode;
+      topRight.style.opacity = hideTopRight ? '0' : '1';
+      topRight.style.visibility = hideTopRight ? 'hidden' : '';
+      topRight.style.pointerEvents = hideTopRight ? 'none' : '';
       for (const btn of topRight.querySelectorAll('button')) {
-        btn.style.pointerEvents = disableTopRight ? 'none' : '';
+        btn.style.pointerEvents = hideTopRight ? 'none' : '';
       }
+    }
+    const btnPhotoHide = document.getElementById('btn-photo-hide');
+    if (btnPhotoHide) {
+      btnPhotoHide.textContent = hidden ? 'Show UI (H)' : 'Hide UI (H)';
     }
   }
 
@@ -492,6 +534,7 @@ export class HudSystem {
     const open = force !== undefined ? force : !this.houseModal.classList.contains('visible');
     if (open) {
       if (this.photoMode) return;
+      if (this.dialogueOpen) this.closeDialogue();
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
     }
@@ -558,6 +601,7 @@ export class HudSystem {
     const open = force !== undefined ? force : !this.outfitsModal.classList.contains('visible');
     if (open) {
       if (this.photoMode) return;
+      if (this.dialogueOpen) this.closeDialogue();
       this.closeModals();
       if (this.mapOpen) this.toggleMap(false);
     }
@@ -604,6 +648,8 @@ export class HudSystem {
   }
 
   openDialogue(speaker, role, text, onClose = null, actionBtn = null) {
+    this.closeModals();
+    if (this.mapOpen) this.toggleMap(false);
     this.dialogueOpen = true;
     this.onDialogueClose = onClose;
     this.dlgSpeaker.textContent = speaker;
@@ -614,6 +660,7 @@ export class HudSystem {
       this.dlgAction.style.display = 'inline-block';
       this.dlgAction.onclick = (e) => {
         e.stopPropagation();
+        e.currentTarget?.blur?.();
         actionBtn.onClick();
       };
     } else if (this.dlgAction) {
@@ -659,6 +706,7 @@ export class HudSystem {
     this.btnNight.classList.toggle('active', night);
     this.postureBadge.innerHTML = `<strong>Jhanku</strong> · ${postureLabel}`;
 
+    this._lastMapState = { playerPos, cameraYaw, landmarks };
     this.drawMinimap(playerPos, cameraYaw, landmarks);
     if (this.mapOpen) {
       this.drawFullMap(playerPos, cameraYaw, landmarks);

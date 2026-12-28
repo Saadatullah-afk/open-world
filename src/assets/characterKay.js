@@ -41,6 +41,7 @@ export function createJhankuCharacter() {
   for (let i = 0; i < 4; i++) {
     const pivot = new THREE.Group();
     pivot.position.set(0, -0.02, 0);
+    pivot.rotation.order = 'YXZ';
     pivot.rotation.y = skirtAngles[i];
     const flapGeo = new THREE.BoxGeometry(0.24, 0.36, 0.03);
     flapGeo.translate(0, -0.18, 0.155);
@@ -277,7 +278,7 @@ export function createJhankuCharacter() {
     hairPitch: 0,
     hairRoll: 0,
     capePitch: 0,
-    lastYaw: 0,
+    lastYaw: null,
   };
 
   function updateAnimation(dt, { speed, maxSpeed, grounded, crouch, lieDown, sit, pet, yaw, ridingMount = false, ridingDragon = false }) {
@@ -285,10 +286,11 @@ export function createJhankuCharacter() {
     const t = animState.time;
     const damp = (cur, target, lambda) => THREE.MathUtils.damp(cur, target, lambda, dt);
 
-    let turnVel = yaw - animState.lastYaw;
-    while (turnVel > Math.PI) turnVel -= Math.PI * 2;
-    while (turnVel < -Math.PI) turnVel += Math.PI * 2;
+    let dyaw = animState.lastYaw === null ? 0 : yaw - animState.lastYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     animState.lastYaw = yaw;
+    const turnVel = dyaw / Math.max(dt, 0.001);
 
     const moveRatio = Math.min(1, speed / Math.max(0.1, maxSpeed));
     const isMoving = speed > 0.35;
@@ -387,7 +389,38 @@ export function createJhankuCharacter() {
     legR.hip.rotation.z = damp(legR.hip.rotation.z, legSplay, 14);
     legL.knee.rotation.x = damp(legL.knee.rotation.x, kneeL, 14);
     legR.knee.rotation.x = damp(legR.knee.rotation.x, kneeR, 14);
-    gownSkirt.rotation.x = damp(gownSkirt.rotation.x, sit ? -0.75 : 0, 12);
+
+    let targetGownRotX = 0;
+    let targetGownPosY = -0.34;
+    let targetGownScaleX = 1;
+    let targetGownScaleY = 1;
+    let targetGownScaleZ = 1;
+    if (lieDown) {
+      targetGownRotX = 0;
+      targetGownPosY = -0.34;
+      targetGownScaleX = 0.85;
+      targetGownScaleY = 0.92;
+      targetGownScaleZ = 0.38;
+    } else if (sit) {
+      targetGownRotX = -0.48;
+      targetGownPosY = -0.14;
+      targetGownScaleX = 1.05;
+      targetGownScaleY = 0.58;
+      targetGownScaleZ = 0.85;
+    } else if (crouch) {
+      targetGownRotX = -0.22;
+      targetGownPosY = -0.20;
+      targetGownScaleX = 1.08;
+      targetGownScaleY = 0.68;
+      targetGownScaleZ = 1.05;
+    }
+    gownSkirt.rotation.x = damp(gownSkirt.rotation.x, targetGownRotX, 12);
+    gownSkirt.position.y = damp(gownSkirt.position.y, targetGownPosY, 12);
+    gownSkirt.scale.set(
+      damp(gownSkirt.scale.x, targetGownScaleX, 12),
+      damp(gownSkirt.scale.y, targetGownScaleY, 12),
+      damp(gownSkirt.scale.z, targetGownScaleZ, 12)
+    );
 
     armL.shoulder.rotation.x = damp(armL.shoulder.rotation.x, armLX, 14);
     armR.shoulder.rotation.x = damp(armR.shoulder.rotation.x, armRX, 14);
@@ -395,27 +428,55 @@ export function createJhankuCharacter() {
     armR.elbow.rotation.x = damp(armR.elbow.rotation.x, elbowR, 14);
 
     // Secondary motion: Hair & Cape & Skirt physics sway
-    const targetHairPitch = 0.12 + moveRatio * 0.55 + Math.sin(t * 5.2) * (0.04 + moveRatio * 0.08);
-    const targetHairRoll = THREE.MathUtils.clamp(-turnVel * 8, -0.5, 0.5);
+    const isChairSit = sit && !ridingMount && !ridingDragon;
+    let targetHairPitch = 0.12 + moveRatio * 0.55 + Math.sin(t * 5.2) * (0.04 + moveRatio * 0.08);
+    let targetCapePitch = 0.12 + moveRatio * 0.65 + Math.sin(t * 4.8) * (0.05 + moveRatio * 0.1);
+    let targetCapeScaleY = 1;
+
+    if (lieDown) {
+      targetHairPitch = -0.08;
+      targetCapePitch = -0.08;
+    } else if (isChairSit) {
+      targetHairPitch = THREE.MathUtils.clamp(targetHairPitch * 0.35, -0.08, 0.08);
+      targetCapePitch = THREE.MathUtils.clamp(targetCapePitch * 0.25, -0.08, 0.06);
+      targetCapeScaleY = 0.68;
+    } else if (sit) {
+      targetHairPitch = THREE.MathUtils.clamp(targetHairPitch, -0.1, 0.55);
+      targetCapePitch = THREE.MathUtils.clamp(targetCapePitch, -0.1, 0.55);
+    }
+
+    const targetHairRoll = (lieDown || isChairSit) ? 0 : THREE.MathUtils.clamp(-turnVel * 0.14, -0.5, 0.5);
     animState.hairPitch = damp(animState.hairPitch, targetHairPitch, 8);
     animState.hairRoll = damp(animState.hairRoll, targetHairRoll, 8);
+    animState.capePitch = damp(animState.capePitch, targetCapePitch, 7);
 
+    if (lieDown) {
+      animState.hairPitch = THREE.MathUtils.clamp(animState.hairPitch, -0.25, 0.0);
+      animState.capePitch = THREE.MathUtils.clamp(animState.capePitch, -0.25, -0.02);
+    } else if (isChairSit) {
+      animState.hairPitch = THREE.MathUtils.clamp(animState.hairPitch, -0.1, 0.08);
+      animState.capePitch = THREE.MathUtils.clamp(animState.capePitch, -0.1, 0.06);
+    } else if (sit) {
+      animState.hairPitch = THREE.MathUtils.clamp(animState.hairPitch, -0.12, 0.55);
+      animState.capePitch = THREE.MathUtils.clamp(animState.capePitch, -0.12, 0.55);
+    }
+
+    const hairSecAmp = lieDown ? 0.01 : isChairSit ? 0.02 : (0.05 + moveRatio * 0.1);
     ponytail1.rotation.x = animState.hairPitch;
     ponytail1.rotation.z = animState.hairRoll;
-    ponytail2.rotation.x = animState.hairPitch * 0.45 + Math.sin(t * 6.5 - 0.6) * (0.05 + moveRatio * 0.1);
+    ponytail2.rotation.x = animState.hairPitch * 0.45 + Math.sin(t * 6.5 - 0.6) * hairSecAmp;
     for (const lock of sideLocks) {
       lock.rotation.x = animState.hairPitch * 0.25;
       lock.rotation.z = animState.hairRoll * 0.5;
     }
 
-    const targetCapePitch = 0.12 + moveRatio * 0.65 + Math.sin(t * 4.8) * (0.05 + moveRatio * 0.1);
-    animState.capePitch = damp(animState.capePitch, targetCapePitch, 7);
     capeUpperPivot.rotation.x = animState.capePitch;
     capeUpperPivot.rotation.z = animState.hairRoll * 0.6;
+    capeUpperPivot.scale.y = damp(capeUpperPivot.scale.y, targetCapeScaleY, 10);
 
-    // Skirt panels open slightly with leg stride
+    // Skirt panels open slightly with leg stride (YXZ order lets X flare each panel outward)
     skirtPanels[0].rotation.x = -0.06 - Math.max(0, -legLX, -legRX) * 0.65;
-    skirtPanels[2].rotation.x = -0.06 - Math.max(0, legLX, legRX) * 0.65 - moveRatio * 0.2;
+    skirtPanels[2].rotation.x = lieDown ? 0.05 : (-0.06 - Math.max(0, legLX, legRX) * 0.65 - moveRatio * 0.2);
     skirtPanels[1].rotation.x = -0.05 - moveRatio * 0.12;
     skirtPanels[3].rotation.x = -0.05 - moveRatio * 0.12;
   }

@@ -20,11 +20,10 @@ export class EnvironmentSystem {
         uSunColor: { value: new THREE.Color('#fff4d0') },
       },
       vertexShader: `
-        varying vec3 vWorldPos;
+        varying vec3 vLocalDir;
         void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
+          vLocalDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
       fragmentShader: `
@@ -32,9 +31,9 @@ export class EnvironmentSystem {
         uniform vec3 uHorizonColor;
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
-        varying vec3 vWorldPos;
+        varying vec3 vLocalDir;
         void main() {
-          vec3 dir = normalize(vWorldPos);
+          vec3 dir = normalize(vLocalDir);
           float h = clamp(dir.y, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.65));
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -219,7 +218,7 @@ export class EnvironmentSystem {
     // Rain animation
     const targetRainOpacity = rainy && !isSheltered ? 0.52 : 0.0;
     this.rainMat.opacity = THREE.MathUtils.damp(this.rainMat.opacity, targetRainOpacity, 5, dt);
-    this.rainPoints.visible = !isSheltered && this.rainMat.opacity > 0.02;
+    this.rainPoints.visible = this.rainMat.opacity > 0.01;
     if (this.rainPoints.visible) {
       this.rainPoints.position.set(playerPos.x, playerPos.y, playerPos.z);
       const pos = this.rainPoints.geometry.attributes.position;

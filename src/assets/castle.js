@@ -293,7 +293,6 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   towerMesh.receiveShadow = true;
   castle.add(towerMesh);
   physics.addBox(spireX - 7.2, baseY, spireZ - 7.2, spireX + 7.2, baseY + towerHeight, spireZ + 7.2);
-  physics.addFloor(spireX - 18, spireX + 18, -330, -300, baseY + 0.1);
 
   // Spire Crown & Overlook Balcony at y = 160m (accessible via climbable exterior/spiral ramp staircase!)
   const balconyY = baseY + 152;
@@ -362,11 +361,10 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
   castle.add(topLanding);
   physics.addFloor(spireX - 1.9, spireX + 1.9, spireZ + 13.0, spireZ + 18.4, balconyY + 0.65);
 
-  // Pinnacle Cone & Tower Roof floor at 300m
+  // Closed Pinnacle Cone above the 300m tower
   const pinnacle = new THREE.Mesh(new THREE.ConeGeometry(10.5, 28, 16), roofMat);
   pinnacle.position.set(spireX, baseY + towerHeight + 14, spireZ);
   castle.add(pinnacle);
-  physics.addFloor(spireX - 10, spireX + 10, spireZ - 10, spireZ + 10, baseY + towerHeight + 0.2);
 
   landmarks.push({ x: 0, z: -225, color: '#d4dce8', size: 10 });
 

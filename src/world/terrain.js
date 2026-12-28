@@ -12,6 +12,33 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+const MOUNTAIN_TRAIL_PTS = [
+  [-70, 85, 2.0],
+  [-125, 145, 10.0],
+  [-175, 195, 24.0],
+  [-210, 228, 36.0],
+  [-235, 255, 44.0],
+];
+
+function distToSegmentXZ(x, z, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const proj = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2)) : 0;
+  return Math.hypot(x - (ax + dx * proj), z - (az + dz * proj));
+}
+
+function distToMountainTrail(x, z) {
+  let minDist = Infinity;
+  for (let i = 0; i < MOUNTAIN_TRAIL_PTS.length - 1; i++) {
+    const [ax, az] = MOUNTAIN_TRAIL_PTS[i];
+    const [bx, bz] = MOUNTAIN_TRAIL_PTS[i + 1];
+    const d = distToSegmentXZ(x, z, ax, az, bx, bz);
+    if (d < minDist) minDist = d;
+  }
+  return minDist;
+}
+
 function hash2(x, z) {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
   return s - Math.floor(s);
@@ -93,16 +120,9 @@ export function getHeightAt(x, z) {
   h = THREE.MathUtils.lerp(h, 44.0, dragonFlat);
 
   // Walkable Mountain Trail from Town (-65, 85) -> (-145, 165) -> (-235, 255)
-  const trailPts = [
-    [-70, 85, 2.0],
-    [-125, 145, 10.0],
-    [-175, 195, 24.0],
-    [-210, 228, 36.0],
-    [-235, 255, 44.0],
-  ];
-  for (let i = 0; i < trailPts.length - 1; i++) {
-    const [ax, az, ah] = trailPts[i];
-    const [bx, bz, bh] = trailPts[i + 1];
+  for (let i = 0; i < MOUNTAIN_TRAIL_PTS.length - 1; i++) {
+    const [ax, az, ah] = MOUNTAIN_TRAIL_PTS[i];
+    const [bx, bz, bh] = MOUNTAIN_TRAIL_PTS[i + 1];
     const dx = bx - ax;
     const dz = bz - az;
     const len2 = dx * dx + dz * dz;
@@ -266,7 +286,7 @@ export function createTerrain(texLib) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec2 alpineUv = vTerrainWorldPos.xz * 0.045;
+        vec2 alpineUv = vec2(vTerrainWorldPos.x, -vTerrainWorldPos.z) * 0.045;
         vec4 rockTex = texture2D(uRockMap, alpineUv);
         vec4 snowTex = texture2D(uSnowMap, alpineUv);
         float rockBlend = smoothstep(12.0, 22.0, vTerrainWorldPos.y);
@@ -279,7 +299,7 @@ export function createTerrain(texLib) {
         `#include <normal_fragment_maps>
         #ifdef USE_NORMALMAP_TANGENTSPACE
         {
-          vec2 alpineNormUv = vTerrainWorldPos.xz * 0.045;
+          vec2 alpineNormUv = vec2(vTerrainWorldPos.x, -vTerrainWorldPos.z) * 0.045;
           vec3 rockN = texture2D(uRockNormal, alpineNormUv).xyz * 2.0 - 1.0;
           vec3 snowN = texture2D(uSnowNormal, alpineNormUv).xyz * 2.0 - 1.0;
           rockN.xy *= normalScale;
@@ -318,10 +338,15 @@ export function createTerrain(texLib) {
     const gx = (hash2(i * 1.13, 3.7) - 0.5) * 680;
     const gz = (hash2(7.1, i * 2.31) - 0.5) * 680;
     const gy = getHeightAt(gx, gz);
-    if (gy < 0.5 || gy > 18) continue; // not underwater or snowy peaks
+    if (gy < 0.5 || gy > 12) continue; // not underwater, rocky mountain slopes, or snowy peaks
     if (Math.abs(gx) < 105 && Math.abs(gz) < 88) continue; // keep town streets clean
     if (Math.abs(gx) < 76 && gz < -140 && gz > -308) continue; // keep castle courtyard clean
+    if (Math.abs(gx) < 12 && gz <= -86 && gz >= -146) continue; // keep Royal Causeway clean
     if (Math.abs(gx - getRiverCenterX(gz)) < 16) continue;
+    if (distToSegmentXZ(gx, gz, 96, 0, 172, 0) < 5.5) continue; // keep bridge road clean
+    if (distToSegmentXZ(gx, gz, 170, 0.7, 246, 11.3) < 5.2) continue; // keep forest road clean
+    if (Math.hypot(gx - 245, gz - 18) < 15) continue; // keep Café plateau clean
+    if (distToMountainTrail(gx, gz) < 6.5) continue; // keep Mountain Trail clean
 
     dummy.position.set(gx, gy - 0.04, gz);
     dummy.rotation.set((hash2(i, 9) - 0.5) * 0.35, hash2(i, 11) * Math.PI * 2, (hash2(i, 13) - 0.5) * 0.35);

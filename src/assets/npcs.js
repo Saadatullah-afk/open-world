@@ -217,6 +217,39 @@ function getNpcGroundY(physics, x, z, currentY) {
   return physics ? physics.getGroundY(x, z, currentY + 0.5, 0.9) : getHeightAt(x, z);
 }
 
+/**
+ * Blends tangential wall-steering into a normalized move vector while steerTimer > 0.
+ */
+function blendSteerDir(mx, mz, dt, state) {
+  if (state.steerTimer <= 0) return [mx, mz];
+  state.steerTimer -= dt;
+  const sx = -mz * state.steerDir;
+  const sz = mx * state.steerDir;
+  const bx = mx * 0.35 + sx * 0.93;
+  const bz = mz * 0.35 + sz * 0.93;
+  const len = Math.hypot(bx, bz) || 1;
+  return [bx / len, bz / len];
+}
+
+/**
+ * Resolves horizontal collisions and initiates sustained steering on wall impact without flipping prematurely.
+ */
+function resolveNpcSteer(physics, pos, radius, height, mx, mz, stepDist, state, steerDuration) {
+  if (!physics) return;
+  const targetX = pos.x;
+  const targetZ = pos.z;
+  physics.resolveHorizontal(pos, radius, height);
+  const nx = pos.x - targetX;
+  const nz = pos.z - targetZ;
+  if (Math.hypot(nx, nz) > stepDist * 0.35 && state.steerTimer <= 0) {
+    const dot = -mz * nx + mx * nz;
+    if (Math.abs(dot) > 0.001) state.steerDir = dot > 0 ? 1 : -1;
+    state.steerTimer = steerDuration;
+    state.stuckTimer = 0;
+    state.lastCheckPos.copy(pos);
+  }
+}
+
 export function createBobCat(scene, housesMeta, interactables, landmarks, saveState, onQuestChange, physics = null) {
   saveState = saveState || {};
   saveState.quests = saveState.quests || {};
@@ -422,21 +455,11 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
 
     let mx = dx / dist;
     let mz = dz / dist;
-    if (state.steerTimer > 0) {
-      state.steerTimer -= dt;
-      // Blend tangential steering around blocking walls/fountains
-      const sx = -mz * state.steerDir;
-      const sz = mx * state.steerDir;
-      mx = mx * 0.35 + sx * 0.93;
-      mz = mz * 0.35 + sz * 0.93;
-      const mLen = Math.hypot(mx, mz) || 1;
-      mx /= mLen;
-      mz /= mLen;
-    }
+    [mx, mz] = blendSteerDir(mx, mz, dt, state);
 
     root.position.x += mx * speed * dt;
     root.position.z += mz * speed * dt;
-    if (physics) physics.resolveHorizontal(root.position, 0.25, 0.5);
+    resolveNpcSteer(physics, root.position, 0.25, 0.5, mx, mz, speed * dt, state, 2.4);
     root.position.y = getNpcGroundY(physics, root.position.x, root.position.z, root.position.y);
     root.rotation.y = Math.atan2(mx, mz);
 
@@ -445,7 +468,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       const moved = Math.hypot(root.position.x - state.lastCheckPos.x, root.position.z - state.lastCheckPos.z);
       if (moved < 0.15) {
         state.steerDir *= -1;
-        state.steerTimer = 1.4;
+        state.steerTimer = 2.4;
         if (!isGuiding) pickNextSpot();
       }
       state.stuckTimer = 0;
@@ -465,7 +488,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       }
     }
 
-    // Guiding mode: Bob leads KAYE to the active lost item, waiting if she falls behind!
+    // Guiding mode: Bob leads Jhanku to the active lost item, waiting if she falls behind!
     const quests = saveState?.quests || {};
     const stage = quests.bobStage || 0;
     if (quests.bobActive && !quests.bobFoundItem && stage < BOB_QUESTS.length) {
@@ -474,7 +497,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       const playerDist = playerPos ? root.position.distanceTo(playerPos) : 0;
 
       if (itemDist < 2.4) {
-        // Arrived beside lost item — sit and look toward KAYE
+        // Arrived beside lost item — sit and look toward Jhanku
         body.position.y = THREE.MathUtils.damp(body.position.y, 0.18, 8, dt);
         head.position.y = THREE.MathUtils.damp(head.position.y, 0.30, 8, dt);
         dampLegsToZero(dt);
@@ -487,7 +510,7 @@ export function createBobCat(scene, housesMeta, interactables, landmarks, saveSt
       }
 
       if (playerDist > 9.5) {
-        // Wait for KAYE and look back at her
+        // Wait for Jhanku and look back at her
         body.position.y = THREE.MathUtils.damp(body.position.y, 0.22, 8, dt);
         head.position.y = THREE.MathUtils.damp(head.position.y, 0.36, 8, dt);
         dampLegsToZero(dt);
@@ -617,7 +640,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
     const startZ = spawn.z;
     const home = housesMeta.length > 0
       ? housesMeta[i % housesMeta.length]
-      : { name: 'Oakhaven Cottage', insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ), doorPos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
+      : { name: 'Oakhaven Cottage', isShop: false, insidePos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ), doorPos: new THREE.Vector3(startX, getHeightAt(startX, startZ), startZ) };
     const startY = getNpcGroundY(physics, startX, startZ, getHeightAt(startX, startZ));
     rig.root.position.set(startX, startY, startZ);
     if (physics) {
@@ -686,15 +709,23 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
           msg = `Good to see you again, my friend Jhanku! Please take this gift: ${gift} (+15g).`;
         } else if (f.points >= 3) {
           f.invited = true;
-          msg = `You are always welcome here, dear friend Jhanku! Please, come visit me inside ${home.name} anytime.`;
-          actionBtn = {
-            label: `Visit ${home.name}`,
-            onClick: () => {
-              player.pos.copy(home.insidePos);
-              player.velY = 0;
-              hud.closeDialogue();
-            },
-          };
+          if (env.isNight() && home.isShop) {
+            msg = `You are always welcome at ${home.name}, dear friend Jhanku, though the shop is closed and locked for the night—come visit during the day!`;
+          } else {
+            msg = `You are always welcome here, dear friend Jhanku! Please, come visit me inside ${home.name} anytime.`;
+            actionBtn = {
+              label: `Visit ${home.name}`,
+              onClick: () => {
+                if (env.isNight() && home.isShop) {
+                  hud.openDialogue(name, `${role} · Closed for the Night`, `${home.name} just closed its doors for the night, Jhanku. Come visit during the day!`);
+                  return;
+                }
+                player.pos.copy(home.insidePos);
+                player.velY = 0;
+                hud.closeDialogue();
+              },
+            };
+          }
         } else {
           msg = `Lovely to see you again, Jhanku! ${line}`;
         }
@@ -765,6 +796,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
       if (goIndoors) {
         if (!n.wasIndoors) {
           n.wasIndoors = true;
+          n.waitTimer = 0;
           const distInside = Math.hypot(n.home.insidePos.x - n.rig.root.position.x, n.home.insidePos.z - n.rig.root.position.z);
           n.indoorStage = distInside < 3.4 ? 'inside' : 'door';
         }
@@ -777,10 +809,13 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         if (n.wasIndoors) {
           n.wasIndoors = false;
           n.indoorStage = 'door';
+          n.waitTimer = 0;
           const distInside = Math.hypot(n.home.insidePos.x - n.rig.root.position.x, n.home.insidePos.z - n.rig.root.position.z);
           if (distInside < 3.6) {
             n.target.copy(n.home.doorPos);
-            n.waitTimer = 0;
+          } else {
+            const nextPt = pickOutdoorPoint(76, 64);
+            n.target.set(nextPt.x, 2, nextPt.z);
           }
         }
         if (n.waitTimer > 0) {
@@ -812,19 +847,10 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         const spd = goIndoors ? 3.2 : 2.0;
         let mx = dx / dist;
         let mz = dz / dist;
-        if (n.steerTimer > 0) {
-          n.steerTimer -= dt;
-          const sx = -mz * n.steerDir;
-          const sz = mx * n.steerDir;
-          mx = mx * 0.35 + sx * 0.93;
-          mz = mz * 0.35 + sz * 0.93;
-          const mLen = Math.hypot(mx, mz) || 1;
-          mx /= mLen;
-          mz /= mLen;
-        }
+        [mx, mz] = blendSteerDir(mx, mz, dt, n);
         n.rig.root.position.x += mx * spd * dt;
         n.rig.root.position.z += mz * spd * dt;
-        if (physics) physics.resolveHorizontal(n.rig.root.position, 0.35, 1.6);
+        resolveNpcSteer(physics, n.rig.root.position, 0.35, 1.6, mx, mz, spd * dt, n, 2.5);
         n.rig.root.position.y = getNpcGroundY(physics, n.rig.root.position.x, n.rig.root.position.z, n.rig.root.position.y);
         n.rig.root.rotation.y = Math.atan2(mx, mz);
         const sw = Math.sin(n.phase * 6.5) * 0.45;
@@ -842,10 +868,10 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
               n.rig.root.position.copy(n.home.insidePos);
             } else if (goIndoors) {
               n.steerDir *= -1;
-              n.steerTimer = 1.5;
+              n.steerTimer = 2.5;
             } else {
               n.steerDir *= -1;
-              n.steerTimer = 1.0;
+              n.steerTimer = 2.5;
               const nextPt = pickOutdoorPoint(76, 64);
               n.target.set(nextPt.x, 2, nextPt.z);
             }

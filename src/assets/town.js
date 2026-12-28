@@ -213,6 +213,9 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
   const housesMeta = [];
   const rooftopPerches = [];
   const shopDoors = [];
+  const chairSeatGeo = new THREE.BoxGeometry(0.48, 0.08, 0.48);
+  const chairBackGeo = new THREE.BoxGeometry(0.48, 0.52, 0.08);
+  const chairLegGeo = new THREE.BoxGeometry(0.06, 0.4, 0.06);
   const signOpenMat = new THREE.MeshStandardMaterial({ color: '#45b864', emissive: '#1e6e36', emissiveIntensity: 0.45 });
   const signClosedMat = new THREE.MeshStandardMaterial({ color: '#a83636', emissive: '#591616', emissiveIntensity: 0.45 });
 
@@ -305,6 +308,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
 
     // Shop Hanging Sign & Night Closing
     const isShop = /Shop|Apothecary|Baker|Bookshop|Manor|Maker|Glassblower|Cellar|Tailor|Clockmaker/i.test(cfg.name);
+    let shopDoorEntry = null;
     if (isShop) {
       const signArm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.75), darkTimberMat);
       signArm.position.set(doorW / 2 + 0.65, 0.24 + doorH + 0.2, d / 2 + 0.35);
@@ -327,7 +331,8 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
         maxZ: doorWorld.z + halfZ,
       };
       physics.boxColliders.push(doorCollider);
-      shopDoors.push({ openDoor, signBoard, doorZ: d / 2 - wallT / 2, doorCollider, closedMaxY });
+      shopDoorEntry = { openDoor, signBoard, doorZ: d / 2 - wallT / 2, doorCollider, closedMaxY, exitInteract: null };
+      shopDoors.push(shopDoorEntry);
     }
 
     // Optional 2nd Story Exterior Massing
@@ -409,12 +414,19 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
 
     // 3) Two Wooden Chairs
     for (const cz of [-0.95, 0.55]) {
-      const chSeat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.48), woodMat);
+      const chSeat = new THREE.Mesh(chairSeatGeo, woodMat);
       chSeat.position.set(tableX, 0.72, tableZ + cz);
       hg.add(chSeat);
-      const chBack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 0.08), woodMat);
+      const chBack = new THREE.Mesh(chairBackGeo, woodMat);
       chBack.position.set(tableX, 0.98, tableZ + cz + (cz < 0 ? -0.2 : 0.2));
       hg.add(chBack);
+      for (const lx of [-0.18, 0.18]) {
+        for (const lz of [-0.18, 0.18]) {
+          const chLeg = new THREE.Mesh(chairLegGeo, darkTimberMat);
+          chLeg.position.set(tableX + lx, 0.49, tableZ + cz + lz);
+          hg.add(chLeg);
+        }
+      }
     }
 
     // 4) Cozy Bed with Quilt & Pillow
@@ -451,6 +463,21 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
 
     const doorFront = localToWorld(cfg.x, hy, cfg.z, 0, 0, d / 2 + 1.5, cfg.rot);
     const insideCenter = localToWorld(cfg.x, hy + 0.29, cfg.z, 0, 0, 0.6, cfg.rot);
+    if (shopDoorEntry) {
+      const exitPos = localToWorld(cfg.x, hy + 0.29, cfg.z, 0, 0, d / 2 - 1.35, cfg.rot);
+      const exitInteract = {
+        pos: new THREE.Vector3(exitPos.x, exitPos.y, exitPos.z),
+        radius: 1.45,
+        label: `Exit ${cfg.name} (E)`,
+        active: env.isNight(),
+        onInteract: (player) => {
+          player.pos.set(doorFront.x, hy, doorFront.z);
+          player.velY = 0;
+        },
+      };
+      interactables.push(exitInteract);
+      shopDoorEntry.exitInteract = exitInteract;
+    }
     housesMeta.push({
       name: cfg.name,
       x: cfg.x,
@@ -458,6 +485,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       w,
       d,
       rot: cfg.rot,
+      isShop,
       doorPos: new THREE.Vector3(doorFront.x, hy, doorFront.z),
       insidePos: new THREE.Vector3(insideCenter.x, hy + 0.29, insideCenter.z),
     });
@@ -719,6 +747,7 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       sd.openDoor.position.x = THREE.MathUtils.damp(sd.openDoor.position.x, targetX, 8, dt);
       sd.signBoard.material = closed ? signClosedMat : signOpenMat;
       sd.doorCollider.maxY = closed ? sd.closedMaxY : -999;
+      if (sd.exitInteract) sd.exitInteract.active = closed;
     }
   }
 
