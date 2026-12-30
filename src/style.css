@@ -534,3 +534,67 @@ canvas#game-canvas {
     max-width: calc(100vw - 24px);
   }
 }
+
+/* Flintlock Aim Crosshair & Combat Toast */
+.crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 22;
+  display: none;
+}
+
+.crosshair.visible {
+  display: block;
+}
+
+.crosshair::before,
+.crosshair::after {
+  content: '';
+  position: absolute;
+  background: rgba(240, 207, 123, 0.88);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
+}
+
+.crosshair::before {
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  transform: translateX(-50%);
+}
+
+.crosshair::after {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.combat-toast {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: none;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(14, 18, 26, 0.88);
+  border: 1.5px solid rgba(240, 207, 123, 0.45);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.combat-toast.visible {
+  opacity: 1;
+}

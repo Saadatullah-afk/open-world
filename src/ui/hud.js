@@ -63,6 +63,9 @@ export class HudSystem {
         <span id="interact-label">Talk</span>
       </div>
 
+      <div class="crosshair" id="crosshair"></div>
+      <div class="combat-toast" id="combat-toast"></div>
+
       <div class="dialogue-box" id="dialogue-box">
         <div class="dialogue-header">
           <span class="dialogue-speaker" id="dlg-speaker">Bob</span>
@@ -139,6 +142,7 @@ export class HudSystem {
             <strong>C</strong><span>Toggle Crouch</span>
             <strong>X</strong><span>Toggle Lie Down</span>
             <strong>E</strong><span>Interact / Talk / Sit / Pet</span>
+            <strong>G / Click</strong><span>Shoot Flintlock Pistol</span>
             <strong>J</strong><span>Quest Journal & Keepsakes</span>
             <strong>O</strong><span>Wardrobe / Outfits</span>
             <strong>B</strong><span>Decorate Jhanku's House</span>
@@ -187,6 +191,8 @@ export class HudSystem {
     this.houseList = document.getElementById('house-list');
     this.photoBar = document.getElementById('photo-bar');
     this.photoToast = document.getElementById('photo-toast');
+    this.crosshair = document.getElementById('crosshair');
+    this.combatToast = document.getElementById('combat-toast');
     this.photoMode = false;
     this.onPhotoSnap = null;
     this.onPhotoToggle = null;
@@ -458,6 +464,18 @@ export class HudSystem {
     this.houseModal.classList.remove('visible');
   }
 
+  showCombatToast(msg, isKill = false) {
+    if (!this.combatToast) return;
+    this.combatToast.textContent = msg;
+    this.combatToast.style.color = isKill ? '#ffd166' : '#f6f3e8';
+    this.combatToast.style.borderColor = isKill ? '#ff6b6b' : 'rgba(240, 207, 123, 0.45)';
+    this.combatToast.classList.add('visible');
+    clearTimeout(this._combatToastTimer);
+    this._combatToastTimer = setTimeout(() => {
+      if (this.combatToast) this.combatToast.classList.remove('visible');
+    }, 2400);
+  }
+
   isStartOpen() {
     return !this.startOverlay.classList.contains('hidden');
   }
@@ -707,6 +725,11 @@ export class HudSystem {
     this.postureBadge.innerHTML = `<strong>Jhanku</strong> · ${postureLabel}`;
 
     this._lastMapState = { playerPos, cameraYaw, landmarks };
+    if (this.crosshair) {
+      const showCross = !this.isStartOpen() && !this.photoMode && !this.mapOpen && !this.dialogueOpen && !this.isAnyModalOpen() && !this._hudHidden;
+      this.crosshair.classList.toggle('visible', showCross);
+    }
+
     this.drawMinimap(playerPos, cameraYaw, landmarks);
     if (this.mapOpen) {
       this.drawFullMap(playerPos, cameraYaw, landmarks);

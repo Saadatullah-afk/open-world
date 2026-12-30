@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const WORLD_SIZE = 840;
 export const WATER_LEVEL = 0.0;
@@ -318,28 +319,83 @@ export function createTerrain(texLib) {
   mesh.receiveShadow = true;
   group.add(mesh);
 
-  // Instanced Lush Zelda Grass Blades across meadows & forest
-  const bladeGeo = new THREE.ConeGeometry(0.11, 0.62, 3);
-  bladeGeo.translate(0, 0.31, 0);
+  // Instanced Lush Painterly 3-Blade Curved Grass Tufts + Meadow Wildflowers
+  const createGrassTuftGeo = () => {
+    const blades = [];
+    const specs = [
+      { ang: 0.0, tilt: 0.22, h: 0.72, w: 0.14, ox: 0, oz: 0 },
+      { ang: 2.1, tilt: 0.34, h: 0.56, w: 0.12, ox: 0.06, oz: -0.04 },
+      { ang: 4.2, tilt: 0.3, h: 0.62, w: 0.13, ox: -0.05, oz: 0.05 },
+    ];
+    for (const sp of specs) {
+      const g = new THREE.ConeGeometry(sp.w, sp.h, 3, 2);
+      g.translate(0, sp.h / 2, 0);
+      const pos = g.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      for (let k = 0; k < pos.count; k++) {
+        const py = pos.getY(k);
+        const t = Math.max(0, Math.min(1, py / sp.h));
+        // Gentle painterly bend outward
+        const bend = t * t * sp.tilt * sp.h;
+        pos.setZ(k, pos.getZ(k) + bend);
+        // Flatten slightly like a grass blade
+        pos.setZ(k, pos.getZ(k) * 0.45 + bend);
+        // Dark shaded root -> sunlit golden-green tip
+        colors[k * 3] = 0.26 + t * 0.52;
+        colors[k * 3 + 1] = 0.44 + t * 0.52;
+        colors[k * 3 + 2] = 0.2 + t * 0.22;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      g.rotateY(sp.ang);
+      g.translate(sp.ox, 0, sp.oz);
+      g.computeVertexNormals();
+      blades.push(g);
+    }
+    return mergeGeometries(blades, false);
+  };
+
+  const bladeGeo = createGrassTuftGeo();
   const bladeMat = new THREE.MeshStandardMaterial({
-    color: '#6bb354',
-    roughness: 0.78,
+    color: '#ffffff',
+    vertexColors: true,
+    roughness: 0.72,
+    metalness: 0.0,
     side: THREE.DoubleSide,
   });
 
-  const grassCount = 9000;
+  const grassCount = 15000;
   const grassInst = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
   grassInst.userData.noCameraClip = true;
   grassInst.receiveShadow = true;
+
+  const flowerGeo = new THREE.IcosahedronGeometry(0.11, 0);
+  const flowerMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.65,
+    emissive: '#222211',
+    emissiveIntensity: 0.15,
+  });
+  const flowerCount = 2400;
+  const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
+  flowerInst.userData.noCameraClip = true;
+  const flowerPalette = [
+    new THREE.Color('#ffe57f'),
+    new THREE.Color('#ffffff'),
+    new THREE.Color('#c8a2ff'),
+    new THREE.Color('#ff9ebb'),
+    new THREE.Color('#8ecae6'),
+  ];
+
   const dummy = new THREE.Object3D();
   const bladeColor = new THREE.Color();
   let placed = 0;
-  for (let i = 0; i < 24000 && placed < grassCount; i++) {
+  let flowersPlaced = 0;
+  for (let i = 0; i < 36000 && placed < grassCount; i++) {
     const gx = (hash2(i * 1.13, 3.7) - 0.5) * 680;
     const gz = (hash2(7.1, i * 2.31) - 0.5) * 680;
     const gy = getHeightAt(gx, gz);
     if (gy < 0.5 || gy > 12) continue; // not underwater, rocky mountain slopes, or snowy peaks
-    if (Math.abs(gx) < 105 && Math.abs(gz) < 88) continue; // keep town streets clean
+    if (Math.abs(gx) < 98 && Math.abs(gz) < 82) continue; // keep town square cobblestone streets clean
     if (Math.abs(gx) < 76 && gz < -140 && gz > -308) continue; // keep castle courtyard clean
     if (Math.abs(gx) < 12 && gz <= -86 && gz >= -146) continue; // keep Royal Causeway clean
     if (Math.abs(gx - getRiverCenterX(gz)) < 16) continue;
@@ -348,21 +404,37 @@ export function createTerrain(texLib) {
     if (Math.hypot(gx - 245, gz - 18) < 15) continue; // keep Café plateau clean
     if (distToMountainTrail(gx, gz) < 6.5) continue; // keep Mountain Trail clean
 
-    dummy.position.set(gx, gy - 0.04, gz);
-    dummy.rotation.set((hash2(i, 9) - 0.5) * 0.35, hash2(i, 11) * Math.PI * 2, (hash2(i, 13) - 0.5) * 0.35);
-    const sc = 0.75 + hash2(i, 17) * 0.85;
-    dummy.scale.set(sc, sc, sc);
+    dummy.position.set(gx, gy - 0.05, gz);
+    dummy.rotation.set((hash2(i, 9) - 0.5) * 0.16, hash2(i, 11) * Math.PI * 2, (hash2(i, 13) - 0.5) * 0.16);
+    const sc = 0.72 + hash2(i, 17) * 0.9;
+    dummy.scale.set(sc * (0.9 + hash2(i, 29) * 0.35), sc, sc * (0.9 + hash2(i, 31) * 0.35));
     dummy.updateMatrix();
     grassInst.setMatrixAt(placed, dummy.matrix);
 
-    bladeColor.setHSL(0.26 + (hash2(i, 19) - 0.5) * 0.05, 0.52, 0.42 + hash2(i, 23) * 0.14);
+    bladeColor.setHSL(0.24 + (hash2(i, 19) - 0.5) * 0.07, 0.56, 0.68 + hash2(i, 23) * 0.22);
     grassInst.setColorAt(placed, bladeColor);
     placed++;
+
+    if (flowersPlaced < flowerCount && hash2(i, 37) > 0.83) {
+      dummy.position.set(gx + (hash2(i, 41) - 0.5) * 0.55, gy + 0.34 * sc, gz + (hash2(i, 43) - 0.5) * 0.55);
+      const fs = 0.75 + hash2(i, 47) * 0.65;
+      dummy.scale.set(fs, fs * 0.7, fs);
+      dummy.rotation.set(0, hash2(i, 53) * Math.PI * 2, 0);
+      dummy.updateMatrix();
+      flowerInst.setMatrixAt(flowersPlaced, dummy.matrix);
+      flowerInst.setColorAt(flowersPlaced, flowerPalette[Math.floor(hash2(i, 59) * flowerPalette.length)]);
+      flowersPlaced++;
+    }
   }
   grassInst.count = placed;
   grassInst.instanceMatrix.needsUpdate = true;
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   group.add(grassInst);
+
+  flowerInst.count = flowersPlaced;
+  flowerInst.instanceMatrix.needsUpdate = true;
+  if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
+  group.add(flowerInst);
 
   return group;
 }

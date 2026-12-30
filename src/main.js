@@ -11,6 +11,8 @@ import { ThirdPersonCamera } from './world/camera.js';
 import { EnvironmentSystem } from './world/environment.js';
 import { loadSaveState, persistSaveState } from './world/saveState.js';
 import { createJhankuCharacter } from './assets/characterKay.js';
+import { createShooterSystem } from './combat/shooter.js';
+import { npcCombatTargets } from './assets/humanoidFactory.js';
 import { createMedievalTown } from './assets/town.js';
 import { createBobCat, createTownspeopleAndPigeons } from './assets/npcs.js';
 import { createRiverBridgeAndForest } from './assets/nature.js';
@@ -220,6 +222,32 @@ hud.onPhotoSnap = () => {
   hud.showPhotoToast('Screenshot saved!');
 };
 
+// Feature: Arcane Flintlock Pistol Shooting & Target Elimination
+const shooter = createShooterSystem(scene, camera, physics, npcCombatTargets, (target, killed, headshot, totalKills) => {
+  if (killed) {
+    saveState.gold += 15;
+    persistSaveState(saveState);
+    refreshQuestUI();
+    hud.showCombatToast(
+      headshot
+        ? `HEADSHOT! Defeated ${target.displayName} (+15g · Kills: ${totalKills})`
+        : `Defeated ${target.displayName} (+15g · Kills: ${totalKills})`,
+      true
+    );
+  } else {
+    hud.showCombatToast(`Hit ${target.displayName}! (${target.hp}/${target.maxHp} HP)`, false);
+  }
+});
+
+function fireFlintlock() {
+  if (hud.isStartOpen() || hud.photoMode || hud.mapOpen || hud.dialogueOpen || hud.isAnyModalOpen()) return;
+  if (player.sit || player.lieDown || player.ridingDragon) return;
+  // Face the aim direction when firing
+  player.yaw = camCtrl.yaw + Math.PI;
+  jhanku.root.rotation.y = player.yaw;
+  shooter.fire(jhanku, player.yaw);
+}
+
 // Input State
 const keys = {};
 window.addEventListener('blur', () => {
@@ -327,6 +355,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (code === 'KeyE') {
     handleInteract();
+  } else if (code === 'KeyG') {
+    fireFlintlock();
   }
 });
 
@@ -352,6 +382,12 @@ hud.onStartClick(() => {
 renderer.domElement.addEventListener('click', () => {
   if (!hud.isStartOpen() && !hud.photoMode && !hud.mapOpen && !hud.dialogueOpen && !hud.isAnyModalOpen() && document.pointerLockElement !== renderer.domElement) {
     tryPointerLock();
+  }
+});
+
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && document.pointerLockElement === renderer.domElement) {
+    fireFlintlock();
   }
 });
 
@@ -623,6 +659,7 @@ function animate() {
   nature.update(dt, clock.elapsedTime, player.pos);
   castle.update(dt, clock.elapsedTime);
   mountains.update(dt, clock.elapsedTime);
+  shooter.update(dt);
   camCtrl.update(dt, player.pos, cameraColliders, (x, z, y) => physics.getGroundY(x, z, y, 0.5));
   env.update(dt, player.pos, isPlayerSheltered(player.pos));
 

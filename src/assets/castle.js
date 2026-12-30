@@ -370,16 +370,17 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
 
   // 6. Castle Residents (Friendly Guards, Servants, Workers, Nobles) — all bow when greeted!
   const residentDefs = [
-    { name: 'Sir Gareth', role: 'Royal Gate Guard', line: 'Welcome to the Grand Citadel, Jhanku! The Queen’s halls are open to you.', x: -4.2, z: -147, tunic: '#94a0ad', hat: '#707b87' },
-    { name: 'Sir Roland', role: 'Citadel Guard', line: 'All 300 meters of the High Spire stand proud against the northern wind.', x: 4.2, z: -147, tunic: '#94a0ad', hat: '#707b87' },
-    { name: 'Martha', role: 'Castle Gardener', line: 'These courtyard roses are watered from the crystal springs beneath the keep.', x: -24, z: -176, tunic: '#4e7a4b', hat: null },
-    { name: 'Thomas', role: 'Citadel Worker', line: 'We just polished the marble floors of the Throne Room!', x: 22, z: -176, tunic: '#7a5c3e', hat: '#59422b' },
-    { name: 'Lady Evelyn', role: 'Royal Steward', line: 'Feel free to sit upon the Royal Throne or climb the High Spire staircase!', x: -4.5, z: -270, y: keepFloorY + 0.05, tunic: '#6b2a4a', hat: null },
-    { name: 'Pip', role: 'Palace Servant', line: 'The torches along the corridor burn bright all through the night.', x: 4.5, z: -226, y: keepFloorY + 0.05, tunic: '#4a5668', hat: null },
+    { name: 'Sir Gareth', role: 'Royal Gate Guard', model: 'guard', line: 'Welcome to the Grand Citadel, Jhanku! The Queen’s halls are open to you.', x: -4.2, z: -147, tunic: '#94a0ad', hat: null },
+    { name: 'Sir Roland', role: 'Citadel Guard', model: 'guard', line: 'All 300 meters of the High Spire stand proud against the northern wind.', x: 4.2, z: -147, tunic: '#94a0ad', hat: null },
+    { name: 'Martha', role: 'Castle Gardener', model: 'townswoman', line: 'These courtyard roses are watered from the crystal springs beneath the keep.', x: -24, z: -176, tunic: '#4e7a4b', hat: null },
+    { name: 'Thomas', role: 'Citadel Worker', model: 'worker', line: 'We just polished the marble floors of the Throne Room!', x: 22, z: -176, tunic: '#7a5c3e', hat: null },
+    { name: 'Lady Evelyn', role: 'Royal Steward', model: 'elf', line: 'Feel free to sit upon the Royal Throne or climb the High Spire staircase!', x: -4.5, z: -270, y: keepFloorY + 0.05, tunic: '#6b2a4a', hat: null },
+    { name: 'Pip', role: 'Palace Servant', model: 'merchant', line: 'The torches along the corridor burn bright all through the night.', x: 4.5, z: -226, y: keepFloorY + 0.05, tunic: '#4a5668', hat: null },
   ];
 
   const castleNPCs = residentDefs.map((rd) => {
     const rig = createHumanNPCMesh({
+      role: rd.model,
       tunicColor: rd.tunic,
       skirtColor: '#252930',
       hairColor: '#473022',
@@ -415,13 +416,11 @@ export function createMonumentalCastle(scene, texLib, physics, env, landmarks, i
     for (let i = 0; i < banners.length; i++) {
       banners[i].rotation.x = 0.06 + Math.sin(time * 2.2 + i) * 0.06;
     }
-    // Bowing castle residents
+    // Bowing castle residents (rigged Mixamo bow animation!)
     for (const c of castleNPCs) {
-      if (c.bowTimer > 0) {
-        c.bowTimer -= dt;
-        c.rig.spine.rotation.x = THREE.MathUtils.damp(c.rig.spine.rotation.x, 0.58, 10, dt);
-      } else {
-        c.rig.spine.rotation.x = THREE.MathUtils.damp(c.rig.spine.rotation.x, 0, 10, dt);
+      if (c.bowTimer > 0) c.bowTimer -= dt;
+      if (c.rig.updateAnim) {
+        c.rig.updateAnim(dt, { bowing: c.bowTimer > 0 });
       }
     }
   }

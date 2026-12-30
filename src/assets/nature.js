@@ -917,27 +917,17 @@ export function createRiverBridgeAndForest(scene, texLib, physics, env, landmark
     // Fade sunbeams at night
     rayMat.opacity = env.isNight() ? 0.01 : env.weather === 'rainy' ? 0.03 : 0.095;
 
-    // Elf greetings: smile, gesture, and REMOVE THEIR HAT!
+    // Elf greetings: wave animation + smoothly remove hat attached to Head bone!
     for (const elf of elves) {
       elf.phase += dt;
       if (elf.greetTimer > 0) {
         elf.greetTimer -= dt;
-        // Gesture with left arm & remove hat with right arm
-        elf.rig.armL.rotation.x = THREE.MathUtils.damp(elf.rig.armL.rotation.x, -0.85 + Math.sin(elf.phase * 5) * 0.2, 10, dt);
-        elf.rig.armR.rotation.x = THREE.MathUtils.damp(elf.rig.armR.rotation.x, -1.25, 10, dt);
-        if (elf.rig.hatGroup) {
-          elf.rig.hatGroup.position.y = THREE.MathUtils.damp(elf.rig.hatGroup.position.y, 0.48, 10, dt);
-          elf.rig.hatGroup.position.x = THREE.MathUtils.damp(elf.rig.hatGroup.position.x, 0.24, 10, dt);
-          elf.rig.hatGroup.rotation.z = THREE.MathUtils.damp(elf.rig.hatGroup.rotation.z, -0.65, 10, dt);
-        }
-      } else {
-        elf.rig.armL.rotation.x = THREE.MathUtils.damp(elf.rig.armL.rotation.x, Math.sin(elf.phase * 1.5) * 0.05, 8, dt);
-        elf.rig.armR.rotation.x = THREE.MathUtils.damp(elf.rig.armR.rotation.x, -Math.sin(elf.phase * 1.5) * 0.05, 8, dt);
-        if (elf.rig.hatGroup) {
-          elf.rig.hatGroup.position.y = THREE.MathUtils.damp(elf.rig.hatGroup.position.y, 0.3, 8, dt);
-          elf.rig.hatGroup.position.x = THREE.MathUtils.damp(elf.rig.hatGroup.position.x, 0, 8, dt);
-          elf.rig.hatGroup.rotation.z = THREE.MathUtils.damp(elf.rig.hatGroup.rotation.z, 0, 8, dt);
-        }
+      }
+      if (elf.rig.updateAnim) {
+        elf.rig.updateAnim(dt, {
+          waving: elf.greetTimer > 0,
+          hatRemoved: elf.greetTimer > 0,
+        });
       }
     }
   }

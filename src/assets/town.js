@@ -256,6 +256,68 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     const bwWorld = localToWorld(cfg.x, hy, cfg.z, 0, 0.24, -d / 2 + wallT / 2, cfg.rot);
     physics.addOrientedBox(bwWorld.x, bwWorld.y, bwWorld.z, w, h, wallT, cfg.rot);
 
+    const flowerBoxMat = new THREE.MeshStandardMaterial({ color: '#5c3c24', roughness: 0.85 });
+    const leafBoxMat = new THREE.MeshStandardMaterial({ color: '#3f7d3a', roughness: 0.8 });
+    const bloomColors = ['#ff7b89', '#ffd166', '#c8a2ff', '#ffffff'];
+    const bloomMat = new THREE.MeshStandardMaterial({ color: bloomColors[idx % bloomColors.length], roughness: 0.6 });
+    const doorLanternMat = new THREE.MeshStandardMaterial({
+      color: '#ffe4a8',
+      emissive: '#ffaa44',
+      emissiveIntensity: 0.95,
+      roughness: 0.3,
+    });
+
+    const addWindowDetail = (wx, wy, wz, rotY) => {
+      const wg = new THREE.Group();
+      wg.position.set(wx, wy, wz);
+      wg.rotation.y = rotY;
+      // Glowing glass pane
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.98, 0.08), windowGlassMat);
+      wg.add(pane);
+      // Timber frame & cross mullions
+      const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.09, 0.14), darkTimberMat);
+      fTop.position.y = 0.52;
+      const fBot = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.11, 0.22), darkTimberMat);
+      fBot.position.set(0, -0.52, 0.04);
+      const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.98, 0.12), darkTimberMat);
+      const mullH = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.12), darkTimberMat);
+      wg.add(fTop, fBot, mullV, mullH);
+      // Hinged timber shutters
+      for (const s of [-1, 1]) {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.96, 0.06), darkTimberMat);
+        sh.position.set(s * 0.65, 0, 0.04);
+        sh.rotation.y = -s * 0.18;
+        wg.add(sh);
+      }
+      // Flower box under window
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.18, 0.22), flowerBoxMat);
+      box.position.set(0, -0.64, 0.12);
+      const greens = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.1, 0.16), leafBoxMat);
+      greens.position.set(0, -0.53, 0.12);
+      wg.add(box, greens);
+      for (let b = -1; b <= 1; b++) {
+        const bl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 0), bloomMat);
+        bl.position.set(b * 0.26, -0.46, 0.14);
+        wg.add(bl);
+      }
+      hg.add(wg);
+    };
+
+    // Half-timber vertical corner posts & horizontal belt beam
+    for (const cx of [-w / 2, w / 2]) {
+      for (const cz of [-d / 2, d / 2]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, h + 0.08, 0.26), darkTimberMat);
+        post.position.set(cx, 0.24 + h / 2, cz);
+        post.castShadow = true;
+        hg.add(post);
+      }
+    }
+    const beltFront = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.16, 0.18), darkTimberMat);
+    beltFront.position.set(0, 0.24 + h - 0.08, d / 2 + 0.02);
+    const beltBack = beltFront.clone();
+    beltBack.position.z = -d / 2 - 0.02;
+    hg.add(beltFront, beltBack);
+
     // Left & Right Walls
     for (const side of [-1, 1]) {
       const sideWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, h, d), wallMat);
@@ -266,10 +328,13 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       const swWorld = localToWorld(cfg.x, hy, cfg.z, side * (w / 2 - wallT / 2), 0.24, 0, cfg.rot);
       physics.addOrientedBox(swWorld.x, swWorld.y, swWorld.z, wallT, h, d, cfg.rot);
 
-      // Side Window
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 1.1), windowGlassMat);
-      win.position.set(side * (w / 2 + 0.01), 0.24 + h * 0.52, 0);
-      hg.add(win);
+      // Side Window with shutters & flower box
+      addWindowDetail(side * (w / 2 + 0.02), 0.24 + h * 0.52, 0, side * Math.PI / 2);
+
+      // Side eave timber beam
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, d + 0.16), darkTimberMat);
+      sideBeam.position.set(side * (w / 2 + 0.02), 0.24 + h - 0.08, 0);
+      hg.add(sideBeam);
     }
 
     // Front Wall with REAL Open Doorway (Left segment, Right segment, Lintel above door)
@@ -284,11 +349,20 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
       const fwPos = localToWorld(cfg.x, hy, cfg.z, lx, 0.24, d / 2 - wallT / 2, cfg.rot);
       physics.addOrientedBox(fwPos.x, fwPos.y, fwPos.z, segW, h, wallT, cfg.rot);
 
-      // Front window
-      const fwin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.08), windowGlassMat);
-      fwin.position.set(lx, 0.24 + h * 0.55, d / 2 + 0.02);
-      hg.add(fwin);
+      // Front window with shutters & flower box
+      addWindowDetail(lx, 0.24 + h * 0.55, d / 2 + 0.02, 0);
+
+      // Timber Door Side-Post
+      const dPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, doorH + 0.1, wallT + 0.08), darkTimberMat);
+      dPost.position.set(side * (doorW / 2 + 0.04), 0.24 + doorH / 2, d / 2 - wallT / 2);
+      hg.add(dPost);
     }
+    // Warm hanging porch lantern beside front door
+    const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.42), darkTimberMat);
+    lanternArm.position.set(-doorW / 2 - 0.28, 0.24 + doorH + 0.12, d / 2 + 0.18);
+    const lanternBulb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.16), doorLanternMat);
+    lanternBulb.position.set(-doorW / 2 - 0.28, 0.24 + doorH - 0.06, d / 2 + 0.34);
+    hg.add(lanternArm, lanternBulb);
     // Door Lintel
     const lintelH = h - doorH;
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW, lintelH, wallT), wallMat);
@@ -381,11 +455,15 @@ export function createMedievalTown(scene, texLib, physics, env, landmarks, inter
     ridgeBeam.position.set(0, totalWallTop + roofH, 0);
     hg.add(ridgeBeam);
 
-    // Stone Chimney
+    // Stone Chimney with Cap & Terracotta Pot
     const chim = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.2, 0.75), stoneMat);
     chim.position.set(w * 0.28, totalWallTop + roofH * 0.65 + 0.8, -d * 0.25);
     chim.castShadow = true;
-    hg.add(chim);
+    const chimCap = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.92), stoneMat);
+    chimCap.position.set(w * 0.28, totalWallTop + roofH * 0.65 + 1.95, -d * 0.25);
+    const chimPot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.34, 8), darkTimberMat);
+    chimPot.position.set(w * 0.28, totalWallTop + roofH * 0.65 + 2.18, -d * 0.25);
+    hg.add(chim, chimCap, chimPot);
 
     // Furnished Interior!
     // 1) Woven Rug

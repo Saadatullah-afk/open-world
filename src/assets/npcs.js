@@ -1,113 +1,15 @@
 import * as THREE from 'three';
 import { getHeightAt } from '../world/terrain.js';
+import { createRiggedNPC } from './humanoidFactory.js';
 
-export function createHumanNPCMesh({ tunicColor, skirtColor, hairColor, hatColor = null, isElf = false, hasApron = false }) {
-  const root = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: isElf ? '#f6d8be' : '#edc1a0', roughness: 0.62 });
-  const tunicMat = new THREE.MeshStandardMaterial({ color: tunicColor, roughness: 0.72 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: skirtColor, roughness: 0.78 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.5 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: '#452c1c', roughness: 0.65 });
-
-  const hips = new THREE.Group();
-  hips.position.y = 0.88;
-  root.add(hips);
-
-  const spine = new THREE.Group();
-  hips.add(spine);
-
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.44, 12), tunicMat);
-  torso.position.y = 0.24;
-  torso.castShadow = true;
-  spine.add(torso);
-
-  if (hasApron) {
-    const apron = new THREE.Mesh(
-      new THREE.BoxGeometry(0.26, 0.52, 0.04),
-      new THREE.MeshStandardMaterial({ color: '#f2ead8', roughness: 0.85 })
-    );
-    apron.position.set(0, 0.08, 0.16);
-    spine.add(apron);
-  }
-
-  const headGroup = new THREE.Group();
-  headGroup.position.y = 0.5;
-  spine.add(headGroup);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 14), skinMat);
-  head.position.y = 0.16;
-  head.castShadow = true;
-  headGroup.add(head);
-
-  // Eyes
-  const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b242c', roughness: 0.2 });
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), eyeMat);
-    eye.position.set(s * 0.055, 0.17, 0.14);
-    headGroup.add(eye);
-
-    if (isElf) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.11, 5), skinMat);
-      ear.rotation.z = -s * 1.15;
-      ear.position.set(s * 0.17, 0.17, 0.0);
-      headGroup.add(ear);
-    }
-  }
-
-  // Hair
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.164, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
-  hair.position.y = 0.175;
-  hair.rotation.x = -0.15;
-  headGroup.add(hair);
-
-  // Optional Hat (which Elves can remove when greeted!)
-  let hatGroup = null;
-  if (hatColor) {
-    hatGroup = new THREE.Group();
-    hatGroup.position.set(0, 0.3, 0);
-    const hatMat = new THREE.MeshStandardMaterial({ color: hatColor, roughness: 0.72 });
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 14), hatMat);
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.28, 12), hatMat);
-    crown.position.y = 0.14;
-    hatGroup.add(brim, crown);
-    headGroup.add(hatGroup);
-  }
-
-  // Arms
-  const makeArm = (s) => {
-    const sh = new THREE.Group();
-    sh.position.set(s * 0.21, 0.42, 0);
-    spine.add(sh);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.42, 8), tunicMat);
-    arm.position.y = -0.21;
-    arm.castShadow = true;
-    sh.add(arm);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
-    hand.position.y = -0.44;
-    sh.add(hand);
-    return sh;
-  };
-  const armL = makeArm(-1);
-  const armR = makeArm(1);
-
-  // Legs
-  const makeLeg = (s) => {
-    const hp = new THREE.Group();
-    hp.position.set(s * 0.09, 0, 0);
-    hips.add(hp);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 0.78, 8), pantsMat);
-    leg.position.y = -0.39;
-    leg.castShadow = true;
-    hp.add(leg);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.16), bootMat);
-    boot.position.set(0, -0.82, 0.03);
-    hp.add(boot);
-    return hp;
-  };
-  const legL = makeLeg(-1);
-  const legR = makeLeg(1);
-
-  return { root, hips, spine, headGroup, hatGroup, armL, armR, legL, legR };
+export function createHumanNPCMesh({ role = 'merchant', tunicColor, hatColor = null, isElf = false, displayName = '' }) {
+  return createRiggedNPC({
+    role: isElf ? 'elf' : role,
+    tunicColor,
+    hatColor,
+    isElf,
+    displayName,
+  });
 }
 
 import { persistSaveState } from '../world/saveState.js';
@@ -626,13 +528,16 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
     return { x: 0, z: 10 };
   }
 
+  const townsfolkModels = ['worker', 'townswoman', 'worker', 'townswoman', 'elder', 'townswoman', 'merchant', 'townswoman', 'guard', 'elder'];
   names.forEach(([name, role, line], i) => {
     const rig = createHumanNPCMesh({
+      role: townsfolkModels[i % townsfolkModels.length],
       tunicColor: palette[i % palette.length],
       skirtColor: '#2d3138',
       hairColor: i % 2 === 0 ? '#4d301e' : '#b88946',
-      hatColor: i % 3 === 0 ? '#5c422c' : null,
-      hasApron: i % 4 === 0,
+      hatColor: null,
+      hasApron: false,
+      displayName: name,
     });
 
     const spawn = pickOutdoorPoint(60, 50);
@@ -773,21 +678,23 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
     const goIndoors = env.isNight() || env.weather === 'rainy';
     for (const n of npcs) {
       n.phase += dt;
+      if (n.rig.alive === false) {
+        if (n.rig.updateAnim) n.rig.updateAnim(dt);
+        continue;
+      }
       if (n.bowTimer > 0) {
         n.bowTimer -= dt;
-        n.rig.spine.rotation.x = THREE.MathUtils.damp(n.rig.spine.rotation.x, 0.55, 10, dt);
-        dampLimbsToZero(n.rig, dt);
+        if (n.rig.updateAnim) n.rig.updateAnim(dt, { bowing: true });
         n.stuckTimer = 0;
         n.lastCheckPos.copy(n.rig.root.position);
         continue;
       }
-      n.rig.spine.rotation.x = THREE.MathUtils.damp(n.rig.spine.rotation.x, 0, 10, dt);
 
       if (playerPos && n.rig.root.position.distanceTo(playerPos) < 3.2) {
         const dx = playerPos.x - n.rig.root.position.x;
         const dz = playerPos.z - n.rig.root.position.z;
         n.rig.root.rotation.y = Math.atan2(dx, dz);
-        dampLimbsToZero(n.rig, dt);
+        if (n.rig.updateAnim) n.rig.updateAnim(dt, { moving: false });
         n.stuckTimer = 0;
         n.lastCheckPos.copy(n.rig.root.position);
         continue;
@@ -820,7 +727,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         }
         if (n.waitTimer > 0) {
           n.waitTimer -= dt;
-          dampLimbsToZero(n.rig, dt);
+          if (n.rig.updateAnim) n.rig.updateAnim(dt, { moving: false, bowing: n.bowTimer > 0 });
           n.stuckTimer = 0;
           n.lastCheckPos.copy(n.rig.root.position);
           continue;
@@ -841,7 +748,7 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
           n.indoorStage = 'inside';
           n.target.copy(n.home.insidePos);
         } else {
-          dampLimbsToZero(n.rig, dt);
+          if (n.rig.updateAnim) n.rig.updateAnim(dt, { moving: false, bowing: n.bowTimer > 0 });
         }
       } else {
         const spd = goIndoors ? 3.2 : 2.0;
@@ -853,11 +760,9 @@ export function createTownspeopleAndPigeons(scene, housesMeta, rooftopPerches, e
         resolveNpcSteer(physics, n.rig.root.position, 0.35, 1.6, mx, mz, spd * dt, n, 2.5);
         n.rig.root.position.y = getNpcGroundY(physics, n.rig.root.position.x, n.rig.root.position.z, n.rig.root.position.y);
         n.rig.root.rotation.y = Math.atan2(mx, mz);
-        const sw = Math.sin(n.phase * 6.5) * 0.45;
-        n.rig.legL.rotation.x = sw;
-        n.rig.legR.rotation.x = -sw;
-        n.rig.armL.rotation.x = -sw * 0.6;
-        n.rig.armR.rotation.x = sw * 0.6;
+        if (n.rig.updateAnim) {
+          n.rig.updateAnim(dt, { moving: true, speed: spd, bowing: n.bowTimer > 0 });
+        }
 
         n.stuckTimer += dt;
         if (n.stuckTimer >= 1.5) {
