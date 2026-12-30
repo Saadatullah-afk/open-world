@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createFlintlockPistol } from '../combat/shooter.js';
 
-const MODEL_URL = '/models/jhanku.glb';
+const MODEL_URL = './models/jhanku.glb';
 
 const OUTFIT_TINTS = {
   adventurer: '#ffffff',

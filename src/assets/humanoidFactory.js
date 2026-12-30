@@ -6,13 +6,13 @@ const loader = new GLTFLoader();
 const gltfCache = new Map();
 
 const ROLE_URLS = {
-  guard: '/models/npcs/guard.glb',
-  merchant: '/models/npcs/merchant.glb',
-  townswoman: '/models/npcs/townswoman.glb',
-  elder: '/models/npcs/elder.glb',
-  worker: '/models/npcs/worker.glb',
-  elf: '/models/npcs/elf.glb',
-  jhanku: '/models/jhanku.glb',
+  guard: './models/npcs/guard.glb',
+  merchant: './models/npcs/merchant.glb',
+  townswoman: './models/npcs/townswoman.glb',
+  elder: './models/npcs/elder.glb',
+  worker: './models/npcs/worker.glb',
+  elf: './models/npcs/elf.glb',
+  jhanku: './models/jhanku.glb',
 };
 
 function loadRoleGltf(role) {
